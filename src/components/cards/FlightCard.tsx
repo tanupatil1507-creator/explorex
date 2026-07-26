@@ -1,0 +1,7 @@
+import type { Flight } from "@/types";
+import { Plane } from "lucide-react";
+import { formatCurrency } from "@/utils/format";
+
+export function FlightCard({ flight, onSelect }: { flight: Flight; onSelect?: () => void }) {
+  return <article className="card p-5 sm:p-6"><div className="flex flex-col gap-6 sm:flex-row sm:items-center"><div className="flex min-w-48 items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-orange-100 text-orange-600"><Plane size={20} /></span><div><h3 className="font-bold">{flight.airline}</h3><p className="text-xs text-[#777]">{flight.code}</p></div></div><div className="flex flex-1 items-center justify-between gap-3"><div><p className="font-display text-xl font-bold">{flight.depart}</p><p className="text-xs text-[#777]">{flight.origin}</p></div><div className="flex flex-1 items-center gap-2"><span className="h-px flex-1 bg-[#ddd]" /><div className="text-center text-[11px] text-[#777]"><span>{flight.duration}</span><br /><span>{flight.stops ? `${flight.stops} stop` : "Direct"}</span></div><span className="h-px flex-1 bg-[#ddd]" /></div><div className="text-right"><p className="font-display text-xl font-bold">{flight.arrive}</p><p className="text-xs text-[#777]">{flight.destination}</p></div></div><div className="flex items-center justify-between gap-4 sm:block sm:text-right"><p className="text-xl font-bold">{formatCurrency(flight.price)}</p>{onSelect && <button onClick={onSelect} className="mt-2 font-bold text-orange-600">Select</button>}</div></div></article>;
+}

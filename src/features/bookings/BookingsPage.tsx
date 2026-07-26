@@ -1,0 +1,14 @@
+import { CalendarDays, CircleX, Download, MapPin } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useAppStore } from "@/store/useAppStore";
+import { formatCurrency } from "@/utils/format";
+import type { Booking } from "@/types";
+
+const tabs: Booking["status"][] = ["Upcoming", "Completed", "Cancelled"];
+
+export function BookingsPage() {
+  const [tab, setTab] = useState<Booking["status"]>("Upcoming"); const bookings = useAppStore((state) => state.bookings); const showToast = useAppStore((state) => state.showToast); const items = bookings.filter((item) => item.status === tab);
+  return <main className="page-top pb-24"><div className="site-container"><p className="eyebrow">Your travel</p><h1 className="font-display mt-2 text-5xl font-extrabold tracking-[-.05em]">Bookings</h1><div className="mt-8 flex gap-2 border-b border-[#eee]">{tabs.map((item) => <button key={item} onClick={() => setTab(item)} className={`border-b-2 px-5 py-3 text-sm font-bold ${tab === item ? "border-orange-500 text-orange-600" : "border-transparent text-[#777]"}`}>{item}<span className="ml-2 rounded-full bg-[#f4f4f4] px-2 py-0.5 text-xs">{bookings.filter((booking) => booking.status === item).length}</span></button>)}</div><div className="mt-8 space-y-5">{items.length ? items.map((booking) => <article key={booking.id} className="card grid md:grid-cols-[230px_1fr]"><img src={booking.image} className="h-52 w-full object-cover md:h-full" alt="" /><div className="p-6"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-600">{booking.type}</span><h2 className="font-display mt-4 text-2xl font-bold">{booking.title}</h2><p className="mt-2 flex items-center gap-2 text-sm text-[#666]"><MapPin size={15} />{booking.subtitle}</p><p className="mt-2 flex items-center gap-2 text-sm text-[#666]"><CalendarDays size={15} />{booking.date}</p></div><div className="sm:text-right"><p className="text-xs text-[#999]">Reference {booking.id}</p><p className="mt-2 text-xl font-bold">{formatCurrency(booking.price)}</p></div></div><div className="mt-6 flex flex-wrap gap-2 border-t border-[#eee] pt-5"><Button variant="secondary" onClick={() => showToast("Itinerary downloaded", "Your travel documents are ready.")}><Download size={16} />Documents</Button>{tab === "Upcoming" && <Button variant="secondary" onClick={() => showToast("Cancellation request noted", "This is a mock flow; no booking was changed.")}><CircleX size={16} />Cancel booking</Button>}</div></div></article>) : <EmptyState title={`No ${tab.toLowerCase()} bookings`} message="When you book with ExploreX, your plans will appear here." />}</div></div></main>;
+}
