@@ -1,4 +1,4 @@
-import { destinations, experiences, flights, hotels } from "@/mocks";
+import { cars, experiences, flights, hotels } from "@/mocks";
 import type { SearchParams } from "@/types";
 import { sleep } from "@/utils/format";
 
@@ -18,7 +18,8 @@ export const mockApi = {
       const matches = experiences.filter((item) => !query || item.location.toLowerCase().includes(query));
       return matches.length ? matches.slice(0, 16) : experiences.slice(0, 16);
     }
-    return destinations.filter((item) => !query || `${item.city} ${item.country}`.toLowerCase().includes(query)).slice(0, 16);
+    const matches = cars.filter((item) => !query || `${item.city} ${item.name} ${item.company}`.toLowerCase().includes(query));
+    return matches.length ? matches.slice(0, 16) : cars.slice(0, 16);
   },
   async login(email: string) {
     await sleep(700);

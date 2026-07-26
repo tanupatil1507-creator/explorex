@@ -18,6 +18,23 @@ npm run build
 npm run preview
 ```
 
+## Run with Docker
+
+Build and start the production container with Docker Compose:
+
+```bash
+docker compose up -d --build
+```
+
+ExploreX will be available at `http://localhost:8088`. The container serves the optimized Vite build through Nginx and supports direct navigation to every React Router route. Port 8088 avoids common local Apache and proxy defaults.
+
+Check or stop the local deployment with:
+
+```bash
+docker compose ps
+docker compose down
+```
+
 ## What is included
 
 - Responsive editorial landing page with configurable hero photography

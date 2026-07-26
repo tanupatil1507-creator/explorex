@@ -1,0 +1,11 @@
+.git
+.gitignore
+.npm-cache
+.openai
+.wrangler
+dist
+node_modules
+*.log
+.env
+.env.local
+README.md

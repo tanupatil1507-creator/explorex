@@ -19,7 +19,9 @@ const NotFoundPage = lazy(() => import("@/pages/NotFoundPage").then((module) => 
 
 function ScrollToTop() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo({ top: 0, behavior: "instant" }), [pathname]);
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pathname]);
   return null;
 }
 
@@ -28,5 +30,5 @@ function RouteFallback() {
 }
 
 export function AppRoutes() {
-  return <Suspense fallback={<RouteFallback />}><ScrollToTop /><Routes><Route element={<MainLayout />}><Route index element={<HomePage />} /><Route path="destinations" element={<DestinationsPage />} /><Route path="destinations/:slug" element={<DestinationDetailsPage />} /><Route path="experiences" element={<ExperiencesPage />} /><Route path="planner" element={<PlannerPage />} /><Route path="itinerary" element={<ItineraryPage />} /><Route path="bookings" element={<BookingsPage />} /><Route path="wishlist" element={<WishlistPage />} /><Route path="profile" element={<ProfilePage />} /><Route path="search" element={<SearchResultsPage />} /><Route path="blog" element={<JournalPage />} /><Route path="blog/:slug" element={<JournalPage />} /><Route path="about" element={<AboutPage />} /><Route path="*" element={<NotFoundPage />} /></Route><Route path="login" element={<AuthPage mode="login" />} /><Route path="signup" element={<AuthPage mode="signup" />} /><Route path="forgot-password" element={<AuthPage mode="forgot" />} /><Route path="verify-otp" element={<AuthPage mode="otp" />} /><Route path="reset-password" element={<AuthPage mode="reset" />} /></Routes></Suspense>;
+  return <Suspense fallback={<RouteFallback />}><ScrollToTop /><Routes><Route element={<MainLayout />}><Route index element={<HomePage />} /><Route path="destinations" element={<DestinationsPage />} /><Route path="destinations/:slug" element={<DestinationDetailsPage />} /><Route path="experiences" element={<ExperiencesPage />} /><Route path="planner" element={<PlannerPage />} /><Route path="itinerary" element={<ItineraryPage />} /><Route path="bookings" element={<BookingsPage />} /><Route path="wishlist" element={<WishlistPage />} /><Route path="profile" element={<ProfilePage />} /><Route path="search" element={<SearchResultsPage />} /><Route path="blog" element={<JournalPage />} /><Route path="blog/:slug" element={<JournalPage />} /><Route path="about" element={<AboutPage />} /><Route path="*" element={<NotFoundPage />} /></Route><Route path="login" element={<AuthPage key="login" mode="login" />} /><Route path="signup" element={<AuthPage key="signup" mode="signup" />} /><Route path="register" element={<AuthPage key="register" mode="signup" />} /><Route path="forgot-password" element={<AuthPage key="forgot" mode="forgot" />} /><Route path="verify-otp" element={<AuthPage key="otp" mode="otp" />} /><Route path="reset-password" element={<AuthPage key="reset" mode="reset" />} /></Routes></Suspense>;
 }

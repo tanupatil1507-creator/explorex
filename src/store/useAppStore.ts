@@ -49,7 +49,11 @@ export const useAppStore = create<AppState>()(
       toggleHotel: (id) => set((state) => ({ hotelFavourites: toggleId(state.hotelFavourites, id) })),
       saveTrip: (id) => set((state) => ({ savedTrips: state.savedTrips.includes(id) ? state.savedTrips : [...state.savedTrips, id] })),
       addBooking: (booking) => set((state) => ({ bookings: [booking, ...state.bookings] })),
-      addRecentSearch: (search) => set((state) => ({ recentSearches: [search, ...state.recentSearches].slice(0, 6) })),
+      addRecentSearch: (search) => set((state) => {
+        const current = Array.isArray(state.recentSearches) ? state.recentSearches : [];
+        const duplicate = (item: SearchParams) => item.type === search.type && item.origin === search.origin && item.destination === search.destination && item.startDate === search.startDate && item.travellers === search.travellers;
+        return { recentSearches: [search, ...current.filter((item) => !duplicate(item))].slice(0, 6) };
+      }),
       setTheme: (theme) => set({ theme }),
       showToast: (title, message) => set({ toast: { id: Date.now(), title, message } }),
       clearToast: () => set({ toast: null }),

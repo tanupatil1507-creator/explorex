@@ -1,0 +1,10 @@
+services:
+  explorex:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: explorex:local
+    container_name: explorex-local
+    ports:
+      - "8088:80"
+    restart: unless-stopped

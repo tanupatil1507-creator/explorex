@@ -6,6 +6,6 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
-export function Button({ variant = "primary", className, children, ...props }: ButtonProps) {
-  return <button className={cn("btn", `btn-${variant}`, className)} {...props}>{children}</button>;
+export function Button({ variant = "primary", className, children, type = "button", ...props }: ButtonProps) {
+  return <button type={type} className={cn("btn", `btn-${variant}`, className)} {...props}>{children}</button>;
 }

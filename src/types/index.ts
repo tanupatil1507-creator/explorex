@@ -58,6 +58,19 @@ export interface Flight {
   price: number;
 }
 
+export interface Car {
+  id: number;
+  name: string;
+  company: string;
+  city: string;
+  image: string;
+  seats: number;
+  transmission: "Automatic" | "Manual";
+  fuel: "Electric" | "Hybrid" | "Petrol";
+  price: number;
+  rating: number;
+}
+
 export interface Testimonial {
   id: number;
   name: string;
