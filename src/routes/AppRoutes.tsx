@@ -8,12 +8,12 @@ const DestinationDetailsPage = lazy(() => import("@/features/destinations/Destin
 const ExperiencesPage = lazy(() => import("@/features/experiences/ExperiencesPage").then((module) => ({ default: module.ExperiencesPage })));
 const PlannerPage = lazy(() => import("@/features/planner/PlannerPage").then((module) => ({ default: module.PlannerPage })));
 const ItineraryPage = lazy(() => import("@/features/itinerary/ItineraryPage").then((module) => ({ default: module.ItineraryPage })));
+const CuratedItinerariesPage = lazy(() => import("@/features/itinerary/CuratedItinerariesPage").then((module) => ({ default: module.CuratedItinerariesPage })));
 const BookingsPage = lazy(() => import("@/features/bookings/BookingsPage").then((module) => ({ default: module.BookingsPage })));
 const WishlistPage = lazy(() => import("@/features/profile/WishlistPage").then((module) => ({ default: module.WishlistPage })));
 const ProfilePage = lazy(() => import("@/features/profile/ProfilePage").then((module) => ({ default: module.ProfilePage })));
 const SearchResultsPage = lazy(() => import("@/features/search/SearchResultsPage").then((module) => ({ default: module.SearchResultsPage })));
 const AuthPage = lazy(() => import("@/features/auth/AuthPage").then((module) => ({ default: module.AuthPage })));
-const JournalPage = lazy(() => import("@/pages/JournalPage").then((module) => ({ default: module.JournalPage })));
 const AboutPage = lazy(() => import("@/pages/AboutPage").then((module) => ({ default: module.AboutPage })));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
 
@@ -30,5 +30,5 @@ function RouteFallback() {
 }
 
 export function AppRoutes() {
-  return <Suspense fallback={<RouteFallback />}><ScrollToTop /><Routes><Route element={<MainLayout />}><Route index element={<HomePage />} /><Route path="destinations" element={<DestinationsPage />} /><Route path="destinations/:slug" element={<DestinationDetailsPage />} /><Route path="experiences" element={<ExperiencesPage />} /><Route path="planner" element={<PlannerPage />} /><Route path="itinerary" element={<ItineraryPage />} /><Route path="bookings" element={<BookingsPage />} /><Route path="wishlist" element={<WishlistPage />} /><Route path="profile" element={<ProfilePage />} /><Route path="search" element={<SearchResultsPage />} /><Route path="blog" element={<JournalPage />} /><Route path="blog/:slug" element={<JournalPage />} /><Route path="about" element={<AboutPage />} /><Route path="*" element={<NotFoundPage />} /></Route><Route path="login" element={<AuthPage key="login" mode="login" />} /><Route path="signup" element={<AuthPage key="signup" mode="signup" />} /><Route path="register" element={<AuthPage key="register" mode="signup" />} /><Route path="forgot-password" element={<AuthPage key="forgot" mode="forgot" />} /><Route path="verify-otp" element={<AuthPage key="otp" mode="otp" />} /><Route path="reset-password" element={<AuthPage key="reset" mode="reset" />} /></Routes></Suspense>;
+  return <Suspense fallback={<RouteFallback />}><ScrollToTop /><Routes><Route element={<MainLayout />}><Route index element={<HomePage />} /><Route path="destinations" element={<DestinationsPage />} /><Route path="destinations/:slug" element={<DestinationDetailsPage />} /><Route path="experiences" element={<ExperiencesPage />} /><Route path="planner" element={<PlannerPage />} /><Route path="itineraries" element={<CuratedItinerariesPage />} /><Route path="itineraries/:slug" element={<ItineraryPage />} /><Route path="itinerary" element={<ItineraryPage />} /><Route path="bookings" element={<BookingsPage />} /><Route path="wishlist" element={<WishlistPage />} /><Route path="profile" element={<ProfilePage />} /><Route path="search" element={<SearchResultsPage />} /><Route path="about" element={<AboutPage />} /><Route path="*" element={<NotFoundPage />} /></Route><Route path="login" element={<AuthPage key="login" mode="login" />} /><Route path="signup" element={<AuthPage key="signup" mode="signup" />} /><Route path="register" element={<AuthPage key="register" mode="signup" />} /></Routes></Suspense>;
 }

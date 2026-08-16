@@ -1,8 +1,9 @@
 export type BudgetLevel = "Smart" | "Comfort" | "Luxury";
 export type WeatherType = "Sunny" | "Mild" | "Tropical" | "Cool";
+export type EntityId = string | number;
 
 export interface Destination {
-  id: number;
+  id: EntityId;
   slug: string;
   city: string;
   country: string;
@@ -15,14 +16,14 @@ export interface Destination {
   reviews: number;
   price: number;
   budget: BudgetLevel;
-  weather: WeatherType;
+  weather: WeatherType | null;
   categories: string[];
   bestTime: string;
   duration: string;
 }
 
 export interface Experience {
-  id: number;
+  id: EntityId;
   title: string;
   location: string;
   category: "Adventure" | "Food" | "Wildlife" | "Culture" | "Luxury" | "Family";
@@ -35,7 +36,7 @@ export interface Experience {
 }
 
 export interface Hotel {
-  id: number;
+  id: EntityId;
   name: string;
   city: string;
   image: string;
@@ -46,7 +47,7 @@ export interface Hotel {
 }
 
 export interface Flight {
-  id: number;
+  id: EntityId;
   airline: string;
   code: string;
   origin: string;
@@ -59,7 +60,7 @@ export interface Flight {
 }
 
 export interface Car {
-  id: number;
+  id: EntityId;
   name: string;
   company: string;
   city: string;
@@ -80,17 +81,6 @@ export interface Testimonial {
   trip: string;
 }
 
-export interface BlogPost {
-  id: number;
-  slug: string;
-  title: string;
-  category: string;
-  image: string;
-  excerpt: string;
-  readTime: string;
-  date: string;
-}
-
 export interface Booking {
   id: string;
   type: "Hotel" | "Flight" | "Experience";
@@ -98,6 +88,7 @@ export interface Booking {
   subtitle: string;
   date: string;
   price: number;
+  currency: string;
   status: "Upcoming" | "Completed" | "Cancelled";
   image: string;
 }
@@ -112,6 +103,7 @@ export interface SearchParams {
 }
 
 export interface UserProfile {
+  id: string;
   name: string;
   email: string;
   avatar: string;

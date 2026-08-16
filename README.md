@@ -1,721 +1,595 @@
 # ExploreX
 
-> A premium, frontend-only AI travel platform built to be explored, learned from, and extended.
+ExploreX is a full-stack travel discovery and itinerary-planning application. It combines live Google Places discovery, database-managed editorial content, Tavily research, and a locally hosted Llama model. Guests can explore the public catalog without an account; a newly registered user starts with an empty private workspace that grows only through that user's searches, favorites, and saved trips.
 
-ExploreX is a complete React application with destination discovery, multi-category search, an AI-style trip planner, itineraries, bookings, wishlists, profiles, and mock authentication. It uses realistic local data and browser storage, so every important flow works without a backend.
+> **Current status:** the product flows and local production-style stack are implemented and working. The application is **not yet ready for an unrestricted public production launch**. The remaining security, provider-compliance, operations, email, administration, and commerce work is documented in [Production readiness](#production-readiness).
 
-This README is both a setup guide and a beginner-friendly tour of how the code fits together. If React is new to you, start with [The big picture](#the-big-picture), follow [What happens when the app starts](#what-happens-when-the-app-starts), and then trace one of the [important user flows](#important-user-flows).
+## Contents
 
-## Table of contents
-
-- [Try ExploreX](#try-explorex)
-- [Demo credentials](#demo-credentials)
-- [What is included](#what-is-included)
+- [What works today](#what-works-today)
+- [Guest and account behavior](#guest-and-account-behavior)
+- [What “dynamic” means in ExploreX](#what-dynamic-means-in-explorex)
+- [Architecture](#architecture)
+- [How the main flows work](#how-the-main-flows-work)
 - [Technology stack](#technology-stack)
-- [The big picture](#the-big-picture)
-- [What happens when the app starts](#what-happens-when-the-app-starts)
-- [Project structure](#project-structure)
-- [Routes and pages](#routes-and-pages)
-- [Component guide](#component-guide)
-- [Important user flows](#important-user-flows)
-- [State and browser persistence](#state-and-browser-persistence)
-- [Mock data and API layer](#mock-data-and-api-layer)
-- [Styling, theme, and animation](#styling-theme-and-animation)
-- [Accessibility and error handling](#accessibility-and-error-handling)
-- [How to make a change safely](#how-to-make-a-change-safely)
-- [Connect a FastAPI backend later](#connect-a-fastapi-backend-later)
+- [Repository structure](#repository-structure)
+- [Database model](#database-model)
+- [API reference](#api-reference)
+- [Run the application](#run-the-application)
+- [Configuration](#configuration)
+- [Testing and verification](#testing-and-verification)
+- [Security already implemented](#security-already-implemented)
+- [Production readiness](#production-readiness)
+- [Development guidelines](#development-guidelines)
 - [Troubleshooting](#troubleshooting)
 
-## Try ExploreX
+## What works today
 
-### Option A: run with Docker
+### Public and guest experience
 
-This is the closest experience to a production deployment. Install Docker Desktop, then run:
+- Database-managed navigation, footer, home-page sections, About content, newsletter copy, featured-destination queries, and curated itineraries.
+- Live destination discovery from Google Places, including place IDs, names, addresses, coordinates, categories, photos, ratings when available, and review counts when available.
+- Live hotel and experience discovery through the backend Google Places adapter.
+- A curated guest catalog. The initial database migrations publish eight featured destination queries and three itineraries; these are runtime database records, not imported UI arrays.
+- Curated itinerary list and detail pages that are available without logging in.
+- A separate nearby section that can use browser location or a typed city to discover live places, attractions, and hotels.
+- Destination-aware “Create a trip” actions that prefill a complete prompt and automatically start Llama itinerary generation.
+- Chat-style itinerary CTAs on the itinerary list, detail, and empty workspace pages.
+- Tavily-backed travel research plus Google Places enrichment for attractions, hotels, and experiences before structured itinerary generation through Llama running in Ollama.
+- A real newsletter subscription endpoint that stores normalized subscriptions in PostgreSQL.
+- Honest empty and unavailable states. The UI does not fabricate prices, ratings, testimonials, bookings, weather, or inventory.
 
-```bash
-docker compose up -d --build
+### Authenticated experience
+
+- Registration, login, current-session lookup, and logout.
+- A genuinely empty first-login state.
+- Per-user destination, hotel, and experience favorites.
+- Per-user recent search history.
+- Per-user saved curated and AI-generated trips.
+- Database-backed booking display for supplier-created booking records.
+- Cross-device account hydration: the app reloads the user, favorites, trips, searches, and bookings from the API at startup.
+- A locally persisted visual theme preference. Account records themselves are not persisted in browser storage.
+
+### Backend and infrastructure
+
+- Versioned FastAPI API under `/api/v1` with Pydantic request and response contracts.
+- Async SQLAlchemy/PostgreSQL persistence with seven Alembic migrations.
+- Redis JSON caching for catalog/provider responses.
+- Typed adapters for Google Places, Tavily, and Ollama.
+- Same-origin API proxy through Nginx, keeping provider credentials out of the browser.
+- Docker Compose services for the web application, API, PostgreSQL, Redis, Ollama, and initial model download.
+- Container health checks, dependency-aware startup, request IDs, typed provider errors, and graceful resource cleanup.
+- No `src/mocks` directory and no mock API fallback.
+
+## Guest and account behavior
+
+| Capability | Guest | Signed-in user |
+| --- | --- | --- |
+| Browse home, destinations, experiences, itineraries, nearby discovery, and About | Yes | Yes |
+| Search Google-backed hotels and experiences | Yes | Yes |
+| Generate an AI itinerary | Yes | Yes |
+| Subscribe to the newsletter | Yes | Yes |
+| Save a favorite | Sign-in prompt | Stored under the user ID |
+| Save a curated or generated trip | Sign-in prompt | Stored under the user ID |
+| Recent search history | Not persisted | Stored under the user ID |
+| View private workspace | Sign-in/empty prompt | Own trips and wishlist only |
+| View bookings | Sign-in prompt | Supplier-created records only |
+
+Registration does not seed demo favorites, searches, trips, or bookings. The private workspace begins empty by design.
+
+## What “dynamic” means in ExploreX
+
+Product records and user state come from APIs. Normal interface language—button labels, form labels, validation messages, accessibility text, and empty-state instructions—remains source-controlled because it is part of the application interface.
+
+| Surface | Runtime source |
+| --- | --- |
+| Navigation, footer, home, About, newsletter | PostgreSQL `content_blocks` via `/api/v1/public/bootstrap` |
+| Featured destination selection | Queries stored in `content_blocks`, resolved through Google Places |
+| Destination, hotel, and experience records | Google Places via FastAPI and Redis |
+| Nearby places, attractions, and hotels | Google Places location-biased search via FastAPI and Redis |
+| Curated itineraries | PostgreSQL `content_blocks` |
+| Newsletter consent | PostgreSQL `newsletter_subscribers` |
+| Authentication and sessions | PostgreSQL `users` and `user_sessions` |
+| Favorites, searches, trips, bookings | User-scoped PostgreSQL tables |
+| Generated plans | Tavily research + Google Places grounding + Ollama/Llama structured output |
+| Theme | Browser `localStorage`, limited to the theme value |
+
+The initial public catalog is inserted by Alembic migration so a fresh installation is useful immediately. After insertion, it is read from PostgreSQL. An authenticated admin/CMS interface for editing and publishing those records is still pending.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Browser"] --> N["Nginx web container"]
+    N --> R["React static application"]
+    N -->|"/api/v1/*"| A["FastAPI"]
+    A --> P[("PostgreSQL")]
+    A --> C[("Redis cache")]
+    A --> G["Google Places"]
+    A --> T["Tavily"]
+    A --> O["Ollama / Llama"]
+    O -.->|"one-time model pull"| OR["Ollama registry"]
+
+    subgraph public_network["Frontend network"]
+        N
+        A
+    end
+
+    subgraph private_network["Internal backend network"]
+        P
+        C
+        O
+    end
 ```
 
-Open [http://localhost:8088](http://localhost:8088).
+### Component responsibilities
 
-Useful Docker commands:
+| Component | Responsibility |
+| --- | --- |
+| React | Routes, forms, loading/error/empty states, and typed presentation |
+| `http.ts` | Same-origin fetch wrapper, cookies, CSRF header, and normalized API errors |
+| Frontend service modules | Zod validation and conversion from API responses to UI types |
+| Nginx | Static file serving, SPA route fallback, compression, security headers, and `/api` proxying |
+| FastAPI | Validation, authentication, authorization, provider orchestration, and public/user APIs |
+| PostgreSQL | Durable content, users, sessions, favorites, searches, trips, newsletter subscriptions, bookings, and audit schema |
+| Redis | Short-lived provider/catalog JSON cache |
+| Google Places | Place discovery and place photos |
+| Tavily | Current web research and citations used by the planner |
+| Ollama/Llama | Structured itinerary generation inside the private Docker network |
 
-```bash
-# See whether the container is healthy
-docker compose ps
+The web browser never receives Google, Tavily, database, Redis, or Ollama credentials. Nginx exposes the application on port `8088`; backend services remain on Docker networks. Ollama has a separate un-published egress network so the one-shot loader can resolve and download the configured model without publishing port `11434`.
 
-# Read server logs
-docker compose logs -f
+## How the main flows work
 
-# Stop and remove the local container
-docker compose down
-```
+### Application startup
 
-Docker builds the Vite application and serves the optimized files through Nginx. The Nginx fallback in `nginx.conf` sends unknown paths to `index.html`; this is why refreshing a React route such as `/destinations/kyoto-1` still works.
+1. React loads the public bootstrap payload for site-wide content.
+2. The app calls `/auth/me` and the user collection endpoints using the secure session cookie.
+3. If the session is valid, Zustand is hydrated with server records. Accounts without an avatar use a rendered profile icon rather than a broken image.
+4. If no session exists, the account state is cleared and the public app remains usable.
+5. Only the `light` or `warm` theme is persisted in `localStorage`.
 
-### Option B: run with Node.js
+### Place discovery
 
-Requirements:
+1. A public-content record supplies the featured city queries, or the user enters a search query.
+2. React calls the typed catalog service.
+3. FastAPI checks Redis using a namespaced request hash.
+4. On a cache miss, the Google Places adapter requests provider data using a server-side field mask.
+5. The backend filters and normalizes provider records into the stable ExploreX schema.
+6. The frontend validates the JSON with Zod before rendering it.
+7. Missing provider values are omitted rather than replaced with invented data.
 
-- Node.js 20 or newer
-- npm
+### AI itinerary generation
 
-```bash
-npm install
-npm run dev
-```
+1. The traveler enters a prompt of 10–2,000 characters and can include origin, dates, travelers, and currency.
+2. FastAPI concurrently requests general destination evidence and current numeric price ranges from Tavily, plus relevant attractions, hotels/stay areas, and experiences from Google Places.
+3. The backend compacts and caches the Google candidates, then combines them with current travel and price evidence into a bounded grounding context.
+4. Research snippets and place candidates are treated as untrusted data and passed to Ollama with a structured itinerary draft schema.
+5. The backend derives the requested duration and constrains the schema to exactly that number of days.
+6. Llama returns JSON, which Pydantic validates as a `PlannerDraft`.
+7. The backend creates the ID, model metadata, currency, and citations directly; only Tavily-returned sources are attached.
+8. The backend recalculates research-informed budget components as unit price × trip-derived quantity, removes invented origin-flight costs, and calculates the displayed per-person estimate from the exact component sum.
+9. The plan is returned to the browser. Saving it requires a signed-in account and CSRF validation.
 
-Open the local URL printed by Vite, usually `http://localhost:5173`.
+Destination and itinerary CTAs pass a contextual prompt through the planner URL. The planner displays that prompt as the user's first chat message and automatically runs the Tavily + Llama generation flow once.
 
-Other scripts:
+### Nearby discovery
 
-```bash
-npm run lint       # Check code quality
-npm run build      # Type-check and create production bundles
-npm run preview    # Preview the production build locally
-```
+1. The traveler explicitly chooses browser location or enters a city/neighbourhood.
+2. Coordinates are sent only after the traveler presses “Use my location.”
+3. FastAPI sends three Google Places Text Search requests for general places, attractions, and hotels.
+4. Coordinate searches use a circular location bias and distance ranking where supported.
+5. Results are normalized, cached briefly in Redis, validated with Zod, and shown in separate tabs.
 
-## Demo credentials
+Generated budgets are planning estimates, not quotes. They do not imply live availability or a confirmed reservation.
 
-There is no real account server. The authentication screens intentionally accept local demo input:
+### Authentication and mutation flow
 
-- Login or signup: use any valid email and a password with at least 8 characters.
-- Password recovery OTP: use `246810`.
-- Google and Apple buttons: create a mock local session.
+1. Registration hashes the password with a unique salt and creates an empty user record.
+2. Login or registration creates a random opaque session token and a separate CSRF token.
+3. Only a SHA-256 hash of each token is stored in PostgreSQL.
+4. The session token is sent in an HTTP-only, `SameSite=Strict` cookie.
+5. State-changing account requests must also echo the readable CSRF cookie in `X-CSRF-Token`.
+6. The backend scopes favorites, trips, searches, and bookings to the authenticated user ID.
+7. Logout revokes the database session and removes both cookies.
 
-No real payment, email, reservation, or user account is created.
+### Saving a favorite or trip
 
-## What is included
-
-- Editorial landing page with configurable hero photography
-- Sticky, responsive navigation and mobile drawer
-- Flights, hotels, experiences, and cars search
-- Search loading skeletons, sorting, empty states, and error states
-- 35 destinations, 56 hotels, 54 experiences, 108 flights, and 32 cars
-- Destination filters, pagination, galleries, reviews, stays, and itineraries
-- Experience reservation dialog and locally saved bookings
-- Conversational AI-style planner with a generated itinerary and estimated budget
-- Day-by-day itinerary with weather, transport, map treatment, and notes
-- Upcoming, completed, and cancelled booking views
-- Persistent destination, experience, and hotel wishlists
-- Profile preferences, saved trips, recent searches, and theme control
-- Login, signup/register, forgot-password, OTP, and password-reset screens
-- Journal, article details, About page, and branded 404 page
-- Framer Motion transitions, accessible dialogs, toasts, and focus states
+The UI updates optimistically, calls the user API, and rolls back the local change if the request fails. Guests receive a sign-in prompt. The server enforces a unique favorite per user/resource and a unique saved trip per user/source ID.
 
 ## Technology stack
 
-| Tool | What it does here | Beginner translation |
-| --- | --- | --- |
-| React 19 | Builds the interface from components | The app's set of reusable UI building blocks |
-| TypeScript | Describes and checks data shapes | Catches many mistakes before the app runs |
-| Vite | Runs the development server and production build | The tool that starts and packages the app |
-| React Router | Matches URLs to pages | Decides which page appears for each address |
-| Tailwind CSS | Provides utility classes | Styles spacing, colors, grids, and responsive layouts |
-| Zustand | Stores shared app state | A small shared memory used by distant components |
-| React Hook Form + Zod | Manages and validates forms | Reads form input and shows useful validation errors |
-| Framer Motion | Animates pages, cards, drawers, and dialogs | Adds deliberate movement and transitions |
-| Lucide React | Supplies consistent icons | The visual icon library |
-| Nginx + Docker | Serves the production build locally | Packages the app into a repeatable local deployment |
+### Frontend
 
-## The big picture
+- React 19 and React Router 7
+- TypeScript 5.9
+- Vite 7
+- Tailwind CSS 4
+- Zustand 5
+- Zod 4
+- React Hook Form
+- Framer Motion and Lucide icons
 
-The most useful mental model is: **a page composes components, components read typed data, and user actions update local state or navigate to another page**.
+### Backend
 
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFF7ED","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FAFAFA","tertiaryColor":"#FFFFFF","fontFamily":"Arial"}}}%%
-flowchart LR
-    U(["Traveler"]) -->|clicks, types, filters| UI
+- Python 3.13
+- FastAPI 0.116
+- Pydantic 2 and `pydantic-settings`
+- SQLAlchemy 2 async + `asyncpg`
+- Alembic
+- HTTPX
+- Redis async client
+- Tenacity retry policies
+- ORJSON responses
 
-    subgraph BROWSER["Browser"]
-      direction LR
-      UI["Pages + Components"]
-      ROUTER["React Router"]
-      STORE["Zustand Store"]
-      STORAGE[("localStorage")]
-      UI <-->|navigate| ROUTER
-      UI <-->|read / update| STORE
-      STORE <-->|persist / restore| STORAGE
-    end
+### Runtime
 
-    UI -->|async request| API["Mock API service"]
-    API -->|filter typed records| DATA[("Mock datasets")]
-    DATA --> API -->|Promise result| UI
+- Nginx 1.27
+- PostgreSQL 17
+- Redis 8
+- Ollama 0.11 with configurable Llama model
+- Docker Compose
 
-    classDef orange fill:#F97316,color:#FFFFFF,stroke:#C2410C,stroke-width:2px;
-    classDef warm fill:#FFF7ED,color:#111111,stroke:#FDBA74,stroke-width:2px;
-    classDef neutral fill:#FFFFFF,color:#111111,stroke:#D1D5DB,stroke-width:1.5px;
-    class UI orange;
-    class ROUTER,STORE,API warm;
-    class U,STORAGE,DATA neutral;
-```
-
-### The four layers
-
-1. **Presentation** — files in `components/`, `features/`, `pages/`, and `layouts/` render what the traveler sees.
-2. **Navigation** — `routes/AppRoutes.tsx` maps each URL to a lazily loaded page.
-3. **State and services** — `store/useAppStore.ts` owns shared persistent state; `services/mockApi.ts` imitates asynchronous backend requests.
-4. **Data contracts and records** — `types/index.ts` defines entity shapes, while `mocks/` supplies realistic records matching those shapes.
-
-## What happens when the app starts
-
-Read this diagram from top to bottom. The filename on each card is the next useful file to open in your editor.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#9CA3AF","secondaryColor":"#FFF7ED","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-sequenceDiagram
-    autonumber
-    participant H as index.html
-    participant M as main.tsx
-    participant A as App.tsx
-    participant S as Zustand store
-    participant R as AppRoutes.tsx
-    participant L as MainLayout.tsx
-    participant P as Selected page
-
-    H->>M: Load the JavaScript entry
-    M->>A: Render App inside React StrictMode
-    A->>S: Read the persisted theme
-    S-->>A: Return light or warm
-    A->>A: Apply theme to the html element
-    A->>R: Start BrowserRouter and route tree
-    R->>R: Match the current URL
-    R->>L: Render shared site layout
-    L->>P: Outlet renders the matched page
-    Note over L,P: Navbar + animated page + Footer
-    A-->>H: Toast and error boundary remain available globally
-```
-
-In plain language:
-
-1. `index.html` contains the empty `<div id="root">` mount point.
-2. `src/main.tsx` asks React to render the application into that element and imports the global CSS.
-3. `src/app/App.tsx` attaches global concerns: router, persisted theme, error boundary, and toast area.
-4. `src/routes/AppRoutes.tsx` looks at the URL and loads the correct page only when needed.
-5. Most routes render inside `src/layouts/MainLayout.tsx`, which surrounds the page with the navbar and footer.
-6. The selected feature page combines reusable components and data into the final screen.
-
-## Project structure
+## Repository structure
 
 ```text
 explorex/
-|-- src/
-|   |-- app/                 Global application composition
-|   |-- assets/images/       Project-owned local imagery
-|   |-- components/
-|   |   |-- cards/           Reusable travel result cards
-|   |   |-- common/          Logo, rating, favourites, headings, errors
-|   |   |-- forms/           Shared validated forms
-|   |   |-- hero/            Home-page hero composition
-|   |   |-- navigation/      Navbar, mobile drawer, and footer
-|   |   |-- search/          Multi-category search widget
-|   |   `-- ui/              Small design-system primitives and states
-|   |-- config/              Central replaceable image references
-|   |-- features/            Product domains and their main pages
-|   |-- layouts/             UI shared by a group of routes
-|   |-- mocks/               Realistic in-memory datasets
-|   |-- pages/               General editorial/system pages
-|   |-- routes/              URL-to-page map and lazy loading
-|   |-- services/            Async mock backend boundary
-|   |-- store/               Shared persistent Zustand state
-|   |-- styles/              Brand tokens and global classes
-|   |-- types/               Shared TypeScript entity contracts
-|   `-- utils/               Formatting and class-name helpers
-|-- Dockerfile               Builds the app and creates its web-server image
-|-- docker-compose.yml       Runs ExploreX at localhost:8088
-|-- nginx.conf               SPA routing and static-file server rules
-|-- package.json             Dependencies and development commands
-`-- vite.config.ts           Vite, React, Tailwind, and path aliases
+├── backend/
+│   ├── alembic/                 Database migrations and public-content seed
+│   ├── app/
+│   │   ├── api/                 Public, catalog, planner, auth, and user routes
+│   │   ├── core/                Configuration, errors, logging, and security
+│   │   ├── db/                  Async engine, sessions, and SQLAlchemy models
+│   │   ├── providers/           Google Places, Tavily, and Ollama adapters
+│   │   ├── schemas/             Pydantic API contracts
+│   │   ├── services/            Catalog, planner, identity, content, and cache logic
+│   │   └── main.py              FastAPI application and middleware
+│   ├── tests/                   Account lifecycle smoke test
+│   ├── Dockerfile
+│   └── requirements.txt
+├── docs/
+│   └── BACKEND_PLAN.md          Detailed delivery phases and launch gates
+├── src/
+│   ├── app/                     Root application composition
+│   ├── components/              Shared cards, forms, navigation, and UI elements
+│   ├── contexts/                Public content loading context
+│   ├── features/                Feature pages grouped by product area
+│   ├── routes/                  Lazy-loaded React route table
+│   ├── services/                HTTP, public content, travel, and user clients
+│   ├── store/                   Account hydration, optimistic state, and theme
+│   ├── styles/                  Global design system
+│   └── types/                   Shared frontend entity contracts
+├── docker-compose.yml
+├── Dockerfile                   Frontend build and Nginx runtime
+├── nginx.conf
+├── package.json
+└── .env.example
 ```
 
-### Why features and components are separate
+## Database model
 
-- A **feature** understands a product job, such as searching, planning, or managing bookings. Feature pages may own filters, dialogs, or feature-specific state.
-- A **component** is reusable presentation, such as a destination card, rating, button, or dialog.
-- A **service** performs data work for the UI.
-- A **store** holds data that multiple unrelated screens need to share.
-
-For example, `DestinationsPage` owns destination filtering, but each result is rendered by the reusable `DestinationCard`. That card can also appear on Home and Wishlist without copying its markup or favourite behavior.
-
-## Routes and pages
-
-Routes are declared in `src/routes/AppRoutes.tsx`. Most are lazy loaded with `React.lazy`, which keeps the first download smaller. `Suspense` shows `RouteFallback` skeletons while a page bundle is loading.
-
-| URL | Page component | Purpose and main dependencies |
+| Table | Purpose | Current usage |
 | --- | --- | --- |
-| `/` | `HomePage` | Composes Hero, destination and experience cards, planner promotion, itineraries, testimonials, app promotion, and newsletter |
-| `/destinations` | `DestinationsPage` | Filters and paginates the `destinations` mock array; renders `DestinationCard` and `EmptyState` |
-| `/destinations/:slug` | `DestinationDetailsPage` | Finds one destination by URL slug, builds its gallery and recommendations, and opens planning dialogs |
-| `/experiences` | `ExperiencesPage` | Searches, filters, and paginates experiences; its dialog creates a local booking |
-| `/planner` | `PlannerPage` | Accepts a prompt, simulates generation, shows budget/travel suggestions, and can save the trip |
-| `/itinerary` | `ItineraryPage` | Presents the generated-style daily timeline, map treatment, transport, weather, and notes |
-| `/bookings` | `BookingsPage` | Reads persistent bookings and filters them by Upcoming, Completed, or Cancelled |
-| `/wishlist` | `WishlistPage` | Joins favourite ID arrays from the store with full mock records and displays three tabs |
-| `/profile` | `ProfilePage` | Reads user, searches, trips, and theme from the store; links back into itinerary and search flows |
-| `/search` | `SearchResultsPage` | Parses URL parameters, calls `mockApi.search`, records the search, sorts results, and chooses the correct card type |
-| `/blog` | `JournalPage` | Displays journal cards from `blogs` |
-| `/blog/:slug` | `JournalPage` | Uses the same component in article-detail mode when a slug exists |
-| `/about` | `AboutPage` | Presents brand values and company information |
-| `/login` | `AuthPage` in `login` mode | Validates credentials, calls mock login, stores the user, and navigates to Profile |
-| `/signup`, `/register` | `AuthPage` in `signup` mode | Validates name/email/password and creates a mock local session |
-| `/forgot-password` | `AuthPage` in `forgot` mode | Starts the mock recovery flow |
-| `/verify-otp` | `AuthPage` in `otp` mode | Validates the demo code `246810` |
-| `/reset-password` | `AuthPage` in `reset` mode | Validates a new password and returns the user to Login |
-| Any unknown URL | `NotFoundPage` | Branded recovery page with links back into the application |
+| `users` | Identity, profile, verification, and active state | Active |
+| `user_sessions` | Hashed opaque sessions, CSRF hashes, expiry, and revocation | Active |
+| `favorites` | User-scoped provider snapshots | Active |
+| `search_history` | User-scoped recent search inputs | Active |
+| `trips` | Versioned itinerary JSON and citations | Active; editing/version history UI pending |
+| `content_blocks` | Published public content by scope/key/locale | Active; admin editor pending |
+| `newsletter_subscribers` | Normalized subscriber and status | Active; confirmation/unsubscribe email pending |
+| `bookings` | Supplier references and immutable display snapshot | Read path implemented; booking creation pending supplier integration |
+| `audit_events` | Actor/action/target audit schema | Schema exists; comprehensive event emission and viewer pending |
 
-Authentication pages intentionally sit outside `MainLayout`; this gives them a focused full-screen composition without the regular navbar and footer.
+Alembic migrations run automatically when the API container starts. The current migration head is `20260816_0007`.
 
-## Component guide
+## API reference
 
-### App, layout, and navigation
+All application endpoints use the `/api/v1` prefix. Interactive FastAPI docs are available at `/docs` and `/redoc` in non-production environments and disabled when `ENVIRONMENT=production`.
 
-| Component | Responsibility | Important inputs or connections |
+### Health and provider-backed catalog
+
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `App` | Connects global behavior around the entire app | Reads `theme`; renders `AppErrorBoundary`, `BrowserRouter`, `AppRoutes`, and `Toast` |
-| `AppRoutes` | Defines route matching and lazy page loading | Uses `MainLayout`, `Suspense`, `RouteFallback`, and `ScrollToTop` |
-| `MainLayout` | Provides shared chrome and page fade transition | Renders `Navbar`, animated `Outlet`, and `Footer` |
-| `Navbar` | Desktop/mobile navigation, scroll styling, language selector, and auth-aware controls | Reads `user`; calls `showToast`; reacts to route and scroll position |
-| `Footer` | Brand summary, site links, social previews, and contact link | Calls `showToast` for intentionally mocked social buttons |
-| `Logo` | Reusable ExploreX mark linking to Home | `light` changes contrast on dark/photo surfaces |
-| `AppErrorBoundary` | Catches unexpected render errors and presents a recovery screen | Wraps the whole app in `App.tsx` |
+| `GET` | `/health/live` | Process liveness |
+| `GET` | `/health/ready` | PostgreSQL and Redis dependency state |
+| `GET` | `/catalog/destinations` | Search normalized destination localities |
+| `GET` | `/catalog/destinations/{slug}` | Resolve a destination by provider-backed slug |
+| `GET` | `/catalog/experiences` | Search attractions and experiences |
+| `GET` | `/catalog/hotels` | Search hotels by location |
+| `GET` | `/catalog/locations` | Location autocomplete |
+| `GET` | `/catalog/nearby` | Location- or query-biased nearby places, attractions, and hotels |
+| `GET` | `/catalog/photos/{name}` | Server-side Google photo proxy |
+| `GET` | `/search` | Normalized hotel or experience search |
+| `POST` | `/planner/generate` | Tavily + Ollama itinerary generation |
 
-### Search, cards, and content building blocks
+`Flights` and `Cars` remain valid internal search enum values for future supplier work, but the public UI does not offer them. If requested manually, the API returns `501 capability_unavailable` instead of fabricated results.
 
-| Component | Responsibility | Important inputs or connections |
+### Public content
+
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `HeroBanner` | Builds the home hero collage, value highlights, and embedded search | Reads central `images` config and renders `SearchWidget` |
-| `SearchWidget` | Holds search-tab and field state, then builds a shareable query-string URL | `compact` switches between hero and results-page styling |
-| `DestinationCard` | Shows destination photo, rating, price, details link, and favourite action | Receives a `Destination`; reads/toggles destination favourites |
-| `ExperienceCard` | Shows an activity and optionally starts a booking | Receives an `Experience` and optional `onBook`; reads/toggles favourites |
-| `HotelCard` | Shows a stay, amenities, rating, price, and optional booking action | Receives a `Hotel` and optional `onBook` callback |
-| `FlightCard` | Shows route, schedule, stops, duration, price, and selection action | Receives a `Flight` and optional `onSelect` callback |
-| `CarCard` | Shows rental company, seats, transmission, fuel, rating, and price | Receives a `Car` and optional `onSelect` callback |
-| `FavouriteButton` | Accessible heart toggle shared by favourite-enabled cards | Receives `active`, `onClick`, and an accessible `label` |
-| `Rating` | Formats a star rating and optional review count consistently | Receives `value`, optional `reviews`, and optional `light` style |
-| `SectionHeading` | Keeps editorial section headings and “View all” links consistent | Receives eyebrow, title, copy, link, and link label |
-| `Testimonials` | Displays mock testimonials with animated selection | Reads `testimonials` and owns the active testimonial index |
-| `Newsletter` | Validates an email subscription form | Uses React Hook Form, Zod, and the global toast action |
+| `GET` | `/public/bootstrap` | Navigation, home, About, newsletter, and site content |
+| `GET` | `/public/itineraries` | Published curated itinerary list |
+| `GET` | `/public/itineraries/{slug}` | Published curated itinerary detail |
+| `POST` | `/public/newsletter/subscriptions` | Create or reactivate a subscription |
 
-### UI primitives and feedback
+### Identity and user data
 
-| Component | Responsibility | Important inputs or connections |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `Button` | Standardizes primary, secondary, and dark button variants | Extends native button props; defaults to `type="button"` to prevent accidental form submission |
-| `Dialog` | Renders an animated modal above the app using a React portal | Receives `open`, `onClose`, `title`, and child content |
-| `Toast` | Shows short global success/feedback messages and dismisses after 3.2 seconds | Reads `toast` and calls `clearToast` in the store |
-| `Pagination` | Renders previous, next, and page controls | Controlled by `page`, `total`, and `onChange` |
-| `CardSkeleton` | Represents card-shaped loading placeholders | `count` controls how many placeholders appear |
-| `EmptyState` | Gives users a useful recovery when a result collection is empty | Accepts custom title/message and optional reset callback |
+| `POST` | `/auth/register` | Register and start a session |
+| `POST` | `/auth/login` | Verify credentials and start a session |
+| `GET` | `/auth/me` | Return the current user |
+| `POST` | `/auth/logout` | Revoke the current session |
+| `GET` | `/users/me/favorites` | List the user's favorites |
+| `PUT` | `/users/me/favorites` | Upsert a favorite snapshot |
+| `DELETE` | `/users/me/favorites/{type}/{externalId}` | Remove a favorite |
+| `GET` | `/users/me/trips` | List saved trips |
+| `PUT` | `/users/me/trips` | Create or update a saved trip |
+| `GET` | `/users/me/searches` | List recent searches |
+| `POST` | `/users/me/searches` | Record a recent search |
+| `GET` | `/users/me/bookings` | List supplier-created bookings |
 
-### Feature pages as coordinators
+All state-changing authenticated endpoints require the `X-CSRF-Token` header. There is intentionally no client-facing booking creation endpoint yet.
 
-A page component usually does four things: owns temporary screen state, derives visible data, connects callbacks, and composes reusable UI.
+### Provider error contract
 
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFF7ED","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FFFFFF","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-flowchart TB
-    PAGE["Feature page"] --> TEMP["Local UI state\nfilters, tab, dialog, loading"]
-    PAGE --> DERIVED["Derived values\nfiltered, sorted, paginated"]
-    PAGE --> SHARED["Shared Zustand state\nuser, favourites, bookings, trips"]
-    PAGE --> SERVICE["Service request\nmockApi.search or login"]
-    PAGE --> COMPOSE["Reusable components"]
-    COMPOSE --> CARDS["Cards"]
-    COMPOSE --> UI["Button / Dialog / Toast / EmptyState"]
-    COMPOSE --> NAV["Links and navigation"]
-
-    classDef lead fill:#F97316,color:#FFFFFF,stroke:#C2410C,stroke-width:2px;
-    classDef logic fill:#FFF7ED,color:#111111,stroke:#FDBA74,stroke-width:1.5px;
-    classDef view fill:#FFFFFF,color:#111111,stroke:#D1D5DB,stroke-width:1.5px;
-    class PAGE lead;
-    class TEMP,DERIVED,SHARED,SERVICE logic;
-    class COMPOSE,CARDS,UI,NAV view;
-```
-
-## Important user flows
-
-### 1. Search flow
-
-This is the best end-to-end flow to study because it touches local component state, URL state, routing, an async service, mock data, shared state, loading UI, and result cards.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FFF7ED","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-flowchart TD
-    A(["Traveler opens SearchWidget"]) --> B["Choose Flights / Hotels / Experiences / Cars"]
-    B --> C["Enter origin, destination, date, travelers"]
-    C --> D["SearchWidget creates URLSearchParams"]
-    D --> E["Navigate to /search?... query"]
-    E --> F["SearchResultsPage parses query"]
-    F --> G["Save recent search in Zustand"]
-    F --> H["Show CardSkeleton"]
-    H --> I["mockApi.search params"]
-    I --> J[("Matching mock dataset")]
-    J --> K{"Request outcome"}
-    K -->|success + records| L["Sort results"]
-    K -->|success + no records| M["EmptyState"]
-    K -->|failure| N["Error panel"]
-    L --> O{"Search type"}
-    O -->|Flights| P["FlightCard list"]
-    O -->|Hotels| Q["HotelCard grid"]
-    O -->|Experiences| R["ExperienceCard grid"]
-    O -->|Cars| S["CarCard grid"]
-
-    classDef action fill:#F97316,color:#FFFFFF,stroke:#C2410C,stroke-width:2px;
-    classDef process fill:#FFF7ED,color:#111111,stroke:#FDBA74,stroke-width:1.5px;
-    classDef state fill:#FFFFFF,color:#111111,stroke:#9CA3AF,stroke-width:1.5px;
-    class A,E,O action;
-    class B,C,D,F,G,H,I,K,L process;
-    class J,M,N,P,Q,R,S state;
-```
-
-Files to open in order:
-
-1. `src/components/search/SearchWidget.tsx`
-2. `src/routes/AppRoutes.tsx`
-3. `src/features/search/SearchResultsPage.tsx`
-4. `src/services/mockApi.ts`
-5. The matching file in `src/mocks/`
-6. The matching component in `src/components/cards/`
-7. `src/store/useAppStore.ts` for recent-search persistence
-
-### 2. Authentication and password recovery flow
-
-One `AuthPage` supports five modes. The route supplies the mode, and the component changes its content, fields, validation rules, and next destination.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFF7ED","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FFFFFF","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-stateDiagram-v2
-    [*] --> Login
-    Login --> Profile: valid email + 8 character password
-    Login --> ForgotPassword: Forgot password
-    Login --> Signup: Create an account
-    Signup --> Profile: valid name, email, password
-    Signup --> Login: Already a member
-    ForgotPassword --> VerifyOTP: submit valid email
-    VerifyOTP --> ResetPassword: code is 246810
-    VerifyOTP --> VerifyOTP: incorrect code shows field error
-    ResetPassword --> ResetComplete: password has 8+ characters
-    ResetComplete --> Login: Continue to login
-    Profile --> [*]: Log out clears user
-```
-
-Validation runs before any simulated request. `mockApi.login` creates a display name and avatar from the email. The `login` store action saves that profile, `navigate("/profile")` changes the page, and Zustand persistence keeps the session after a refresh.
-
-### 3. Favourite to Wishlist flow
-
-Cards store only entity IDs, not duplicate copies of the full objects. Wishlist uses those IDs to select the current full records from the mock datasets.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FFF7ED","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-sequenceDiagram
-    autonumber
-    actor T as Traveler
-    participant C as DestinationCard
-    participant F as FavouriteButton
-    participant Z as Zustand store
-    participant LS as localStorage
-    participant W as WishlistPage
-    participant D as Mock destinations
-
-    T->>F: Click heart
-    F->>C: Run onClick
-    C->>Z: toggleDestination(destination.id)
-    Z->>Z: Add ID or remove existing ID
-    Z->>LS: Persist updated favourite IDs
-    T->>W: Open Wishlist
-    W->>Z: Read destinationFavourites
-    W->>D: Filter records whose IDs are saved
-    D-->>W: Return full destination objects
-    W-->>T: Render DestinationCard grid
-```
-
-### 4. Experience booking flow
-
-`ExperiencesPage` stores the selected experience in local component state and opens `Dialog`. After the mock form is confirmed, it builds a typed `Booking`, calls `addBooking`, closes the dialog, and shows a toast. `BookingsPage` immediately sees the new record because both pages use the same Zustand store.
-
-### 5. AI planner to saved itinerary flow
-
-`PlannerPage` owns the conversation and generating state. A submitted prompt triggers a short simulated delay, then reveals a curated local plan using mock hotels and flights. “Save Trip” calls the store's `saveTrip`; “View itinerary” navigates to `/itinerary`. The PDF button is a mocked export confirmation rather than a binary file generator.
-
-## State and browser persistence
-
-Not every value belongs in the shared store.
-
-| State kind | Examples | Where it lives | Why |
-| --- | --- | --- | --- |
-| Temporary screen state | Open dialog, selected tab, text filter, current page | `useState` inside a component | Only that mounted screen needs it |
-| Derived state | Filtered destinations, sorted results, visible page slice | `useMemo` or direct calculation | It can be calculated from existing state and should not be duplicated |
-| Shared persistent state | User, favourites, bookings, trips, searches, theme | Zustand in `useAppStore.ts` | Multiple routes need it and refreshes should preserve it |
-| URL state | Search type, origin, destination, date, travelers, blog/destination slug | React Router path and query string | It makes navigation bookmarkable and shareable |
-| Server-like records | Destinations, hotels, flights, experiences, cars | `src/mocks/` through `mockApi` where appropriate | Mimics data that will eventually come from a backend |
-
-The persisted store uses the browser key `explorex-store`. The `partialize` function deliberately removes toasts before saving because a temporary notification should not reappear after a refresh.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFF7ED","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#9CA3AF","secondaryColor":"#FFFFFF","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-flowchart LR
-    ACTION["Store action"] --> SET["Zustand set"]
-    SET --> MEMORY["Current in-memory state"]
-    MEMORY --> SUBSCRIBERS["Subscribed components re-render"]
-    MEMORY --> PARTIAL["Remove transient toast"]
-    PARTIAL --> LOCAL[("localStorage: explorex-store")]
-    LOCAL -->|next app start| HYDRATE["Zustand hydration"]
-    HYDRATE --> MEMORY
-
-    classDef orange fill:#F97316,color:#FFFFFF,stroke:#C2410C,stroke-width:2px;
-    classDef warm fill:#FFF7ED,color:#111111,stroke:#FDBA74,stroke-width:1.5px;
-    classDef neutral fill:#FFFFFF,color:#111111,stroke:#D1D5DB,stroke-width:1.5px;
-    class ACTION orange;
-    class SET,MEMORY,PARTIAL,HYDRATE warm;
-    class SUBSCRIBERS,LOCAL neutral;
-```
-
-To reset the demo to its initial state, open the browser developer console and run:
-
-```js
-localStorage.removeItem("explorex-store");
-location.reload();
-```
-
-## Mock data and API layer
-
-### Data contracts
-
-`src/types/index.ts` defines the shared shapes for:
-
-- `Destination`
-- `Experience`
-- `Hotel`
-- `Flight`
-- `Car`
-- `Testimonial`
-- `BlogPost`
-- `Booking`
-- `SearchParams`
-- `UserProfile`
-
-These interfaces are the agreement between data, services, pages, and cards. If `HotelCard` expects a `Hotel`, TypeScript verifies that its caller passes all required hotel fields with the correct value types.
-
-### Dataset map
-
-| File | Exports | How it is used |
+| HTTP status | Code | Meaning |
 | --- | --- | --- |
-| `mocks/destinations.ts` | 35 destinations | Home, directory, detail pages, flights, hotels, experiences, and cars |
-| `mocks/hotels.ts` | 56 hotels | Search, destination details, planner, wishlist |
-| `mocks/experiences.ts` | 54 experiences | Home, search, directory, destination details, wishlist |
-| `mocks/flights.ts` | 108 flights | Search and planner |
-| `mocks/cars.ts` | 32 rental cars | Search results |
-| `mocks/bookings.ts` | Initial booking records | Seeds the persisted store |
-| `mocks/content.ts` | Testimonials, blogs, and users | Home testimonials, journal, and realistic sample content |
-| `mocks/index.ts` | Re-exports datasets | Lets consumers import several datasets from `@/mocks` |
+| `501` | `capability_unavailable` | ExploreX does not currently implement that supplier capability |
+| `502` | `provider_error` | A configured upstream provider failed; retry may succeed |
+| `503` | `provider_not_configured` | A required provider key or service is missing |
 
-Some datasets are generated from smaller seed lists with `Array.from`. This keeps the source maintainable while still creating enough records for filtering, sorting, and pagination.
+Responses also include `X-Request-ID` for correlation.
 
-### Small supporting modules
+## Run the application
 
-These files are short, but they remove repeated details from the rest of the application:
+### Requirements
 
-| Export | File | Job |
+- Docker Desktop with Docker Compose
+- A Google Places API key with the required Places API enabled
+- A Tavily API key
+- Enough disk/RAM for the selected Ollama model
+
+### Start the complete stack
+
+1. Create the local environment file:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+2. Set at least these values in `.env`:
+
+   ```dotenv
+   GOOGLE_PLACES_API_KEY=your-key
+   TAVILY_API_KEY=your-key
+   POSTGRES_PASSWORD=use-a-long-random-local-password
+   ```
+
+3. Build and start the services:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+4. Wait for the model download on the first run, then inspect service state:
+
+   ```powershell
+   docker compose ps
+   docker compose logs ollama-model
+   docker compose logs api
+   ```
+
+5. Open [http://localhost:8088](http://localhost:8088).
+
+The API container runs `alembic upgrade head` before starting Uvicorn. PostgreSQL, Redis, and Ollama data use named Docker volumes and survive container recreation.
+
+### Stop the stack
+
+```powershell
+docker compose down
+```
+
+This stops containers without deleting named volumes. Do not add `--volumes` unless you explicitly intend to erase local database, Redis, and Ollama data.
+
+### Rebuild after code changes
+
+```powershell
+docker compose build api web
+docker compose up -d api web
+```
+
+### Inspect migration and health state
+
+```powershell
+docker compose exec -T api alembic current
+Invoke-RestMethod http://localhost:8088/api/v1/health/live
+Invoke-RestMethod http://localhost:8088/api/v1/health/ready
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `images`, `travelImages` | `config/images.ts` | Keeps the owned hero image and remote editorial image references in one replaceable catalog |
-| `formatCurrency` | `utils/format.ts` | Formats numeric prices as US-dollar labels in every card and booking view |
-| `sleep` | `utils/format.ts` | Creates the realistic delay used by mock service calls |
-| `cn` | `utils/cn.ts` | Combines conditional class names with `clsx` and resolves Tailwind conflicts with `tailwind-merge` |
-| `initialBookings` | `mocks/bookings.ts` | Supplies the first booking records used when the Zustand store has no saved browser state |
+| `VITE_API_BASE_URL` | `/api/v1` | Browser API prefix |
+| `ENVIRONMENT` | `development` | `development`, `test`, `staging`, or `production` behavior |
+| `CORS_ORIGINS` | Local Vite and Docker origins | Comma-separated credentialed origins |
+| `TRUSTED_HOSTS` | Local and Compose service hosts | FastAPI trusted-host allowlist |
+| `GOOGLE_PLACES_API_KEY` | Empty | Google Places server credential |
+| `TAVILY_API_KEY` | Empty | Tavily server credential |
+| `OLLAMA_MODEL` | `llama3.2:1b` | CPU-friendly default model pulled and used for planning; use a larger model on GPU-backed deployments |
+| `OLLAMA_TIMEOUT_SECONDS` | `180` | LLM generation timeout, including cold model starts |
+| `POSTGRES_PASSWORD` | Local fallback in Compose | PostgreSQL application password |
 
-`cn` is a common React design-system pattern. For example, `Button` combines its base classes, selected variant, and caller-provided `className` through `cn` so later Tailwind utilities override earlier conflicting ones predictably.
+Backend settings also support `LOG_LEVEL`, `SESSION_TTL_DAYS`, `PROVIDER_TIMEOUT_SECONDS`, `CATALOG_CACHE_SECONDS`, `REDIS_URL`, `DATABASE_URL`, and provider base URLs. Production secrets must come from the deployment platform's secret manager rather than a committed `.env` file.
 
-### Why use `mockApi` instead of importing everything directly?
+## Testing and verification
 
-`src/services/mockApi.ts` is a replaceable boundary. It currently waits briefly with `sleep`, filters local arrays, and returns a Promise. Pages therefore practice real asynchronous states without knowing whether data came from memory or the network.
+### Available repository checks
 
-```text
-Today:  Page -> mockApi.search() -> local arrays -> Promise result
-Later:  Page -> api.search()     -> FastAPI HTTP -> JSON result
+```powershell
+npm run lint
+npm run build
+docker compose build api web
+docker compose exec -T api alembic current
 ```
 
-The page can remain mostly unchanged when the real backend arrives.
+`backend/tests/user_lifecycle_smoke.py` exercises registration, an empty first-login state, CSRF-protected favorites/search/trip persistence, a returning login, logout, and cleanup. It is currently a manual smoke test, not a complete automated test suite.
 
-## Styling, theme, and animation
+### Most recent verified release baseline
 
-The visual language is defined centrally in `src/styles/globals.css`, then composed with Tailwind utility classes inside components.
+- TypeScript project compilation passed.
+- ESLint passed with zero warnings.
+- Production frontend and backend Docker builds passed.
+- API, web, PostgreSQL, Redis, and Ollama containers were healthy.
+- Alembic reported migration `20260816_0007 (head)` after the connected-discovery update.
+- Public API returned the expected database content and no fabricated testimonials.
+- A fresh account returned zero favorites, trips, searches, and bookings.
+- Saving and restoring a user trip succeeded.
+- Rendered browser QA found eight real featured cities, no broken images, no fake `0.0` ratings, and no horizontal overflow.
+- Journal navigation/routes were removed; nearby tabs, contextual itinerary prompts, automatic planner handoff, and the profile-icon fallback were added.
+- A browser-triggered prompt rendered a real Llama itinerary with an exact-duration day plan and Tavily citations; no mock response was used.
+- The five-day Rome → Florence customization flow completed in-browser on the CPU-friendly `llama3.2:1b` default without a provider timeout.
+- The five-day Rome → Florence plan was live-verified at `$1,677.50` per person: four researched hotel nights, five food and local-transit days, one route transfer, five attraction days, and a 10% contingency, with the displayed total exactly matching its components.
 
-| Brand token | Value | Typical use |
-| --- | --- | --- |
-| Travel orange | `#F97316` | CTAs, selected states, ratings, and icons |
-| Warm white | `#FFFFFF` | Primary canvas |
-| Surface | `#FAFAFA` | Cards, filters, and panels |
-| Ink | `#111111` | Primary text and dark surfaces |
-| Secondary text | `#666666` | Supporting copy |
-| Muted text | `#9CA3AF` | Metadata and quiet labels |
-| Border | `#ECECEC` | Dividers and outlines |
-| Success | `#22C55E` | Confirmation states |
-| Error | `#EF4444` | Validation and service errors |
+This baseline is useful evidence, but it is not a substitute for CI, security testing, load testing, or production monitoring.
 
-Manrope is used for editorial display type and DM Sans for interface/readable copy. Shared CSS classes such as `site-container`, `section-space`, `section-title`, `field`, `card`, and `btn` keep proportions consistent across the product.
+## Security already implemented
 
-The profile's “Warm display” switch calls `setTheme`. `App.tsx` writes the selected value to `document.documentElement.dataset.theme`, allowing CSS variables to change the page surfaces. Zustand persists the choice.
+- Passwords are salted and hashed with Python `scrypt`; plaintext passwords are never stored.
+- Opaque session and CSRF tokens use cryptographically secure random values.
+- Only token hashes are stored in PostgreSQL.
+- Session cookies are HTTP-only and `SameSite=Strict`; the `Secure` flag is enabled in production mode.
+- Authenticated mutations require double-submit CSRF validation against the session record.
+- Logout revokes the server-side session.
+- Provider credentials remain server-side.
+- Google photo requests authenticate with a server-side header so API keys are not written into upstream request URLs or HTTP logs.
+- Pydantic validates request sizes and structures.
+- Trusted-host and explicit credentialed-CORS middleware are configured.
+- Responses include request IDs and `nosniff`, referrer, and browser-permission headers.
+- Provider failures use explicit, non-fabricated error responses.
+- FastAPI documentation is disabled in production mode.
 
-Framer Motion is applied selectively:
+These controls are a foundation, not a completed security review. In particular, the current `scrypt` parameters are `N=2^14, r=8, p=1`; the current [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) lists stronger parameter combinations. Password hashing must be benchmarked and upgraded before launch, with migration-on-login for existing hashes.
 
-- `MainLayout` fades between routes.
-- `Navbar` enters from above and the mobile drawer slides from the right.
-- `Dialog` and `Toast` animate in and out with `AnimatePresence`.
-- Cards and home sections use small hover or in-view movements.
-- Global CSS respects reduced-motion preferences.
+## Production readiness
 
-### Replace the hero image
+### Completed
 
-1. Replace `src/assets/images/hero.jpg` with a high-resolution landscape JPG using the same filename.
-2. Keep the main subject near the right or center so left-aligned copy remains readable.
-3. If you need a different filename, update the `hero` import in `src/config/images.ts`.
-4. Rebuild the app.
+- Real provider-backed discovery with no mock inventory fallback.
+- Database-backed public content and per-user data.
+- Opaque revocable sessions and CSRF-protected authenticated mutations.
+- Typed frontend/backend boundaries.
+- Database migrations and persistent container volumes.
+- Redis catalog caching.
+- Docker health checks and same-origin reverse proxy.
+- Honest capability errors and hidden unsupported commerce controls.
+- Basic request correlation and security headers.
+- Local production-style builds and smoke verification.
 
-The hero imports the central `images.hero` reference, not the file directly. This makes future image changes predictable.
+### P0 — required before any public launch
 
-## Accessibility and error handling
+- **Google Places compliance:** add required Google/third-party attribution, review photo attribution, caching, storage, and refresh behavior, and publish compliant Terms of Use and Privacy Policy. Follow the current [Google Places policies and attribution requirements](https://developers.google.com/maps/documentation/places/web-service/policies).
+- **Authentication hardening:** upgrade password hashing parameters or migrate to appropriately configured Argon2id; add login/registration rate limits, credential-stuffing defenses, session rotation/management, and security-event logging.
+- **Account lifecycle:** implement verified email, expiring password-reset links, account deletion, data export, consent history, and session/device management.
+- **Deployment security:** terminate TLS, add HSTS and a reviewed Content Security Policy, use a secret manager, rotate provider/database credentials, restrict egress/ingress, and run containers with production resource limits.
+- **Readiness correctness:** return a failing HTTP status when mandatory dependencies are unavailable so the orchestrator can remove an unhealthy instance from service.
+- **Automated testing:** add backend unit/integration/contract tests, frontend component tests, end-to-end browser tests, migration tests, authorization/isolation tests, and provider-adapter fixtures.
+- **CI/CD security gates:** lint, type-check, test, build, migrate, dependency scan, container scan, secret scan, and generate an SBOM on every release.
+- **Operations:** structured production logs, metrics, distributed traces, dashboards, alerting, error tracking, SLOs, runbooks, and an on-call owner. OpenTelemetry supports the required trace/metric/log signals; see the [official documentation](https://opentelemetry.io/docs/).
+- **Data protection:** encrypted backups, tested point-in-time recovery, restore drills, retention/deletion rules, least-privilege database roles, and disaster-recovery objectives.
+- **Security verification:** threat model the system and verify it against the current [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) before launch.
+- **Legal and privacy:** privacy policy, terms, cookie/session disclosure, newsletter consent/unsubscribe workflow, data-processing agreements, regional privacy review, and provider-license review.
 
-The application includes:
+### P1 — required for a complete operated product
 
-- Semantic `main`, `section`, `nav`, `header`, `footer`, and article landmarks
-- Visible keyboard focus styles
-- Accessible labels on icon-only and search controls
-- Dialog semantics with `role="dialog"`, `aria-modal`, and a labelled heading
-- Status semantics for toasts
-- Useful image alternative text and empty alt text for decoration
-- Responsive controls that work with mouse, touch, and keyboard
-- Reduced-motion support
-- Contrast-conscious text and control colors
-- Empty, loading, error, not-found, and unexpected-render recovery UI
+- Build an authenticated, role-based admin/CMS interface for public content, publishing, featured queries, and newsletter operations.
+- Add background workers and a queue for email, provider refreshes, itinerary generation, retries, scheduled cleanup, and dead-letter handling.
+- Add verified newsletter confirmation, unsubscribe, suppression, and deliverability monitoring.
+- Support editable itinerary revisions, version history, notes, collaboration, and safe conflict handling.
+- Add profile/preferences editing, localization, accessibility regression tests, and timezone/currency policies.
+- Add provider quota tracking, budget alerts, circuit breakers, cache stampede protection, and explicit degraded-mode UX.
+- Define CDN/WAF, multi-environment configuration, staging promotion, canary/blue-green rollout, and automatic rollback.
+- Remove or protect production source maps.
 
-`AppErrorBoundary` is the final safety net for unexpected component render failures. Expected request failures belong inside the feature page, as demonstrated by `SearchResultsPage`, because the page can give a more specific recovery message.
+### P2 — commerce, only after supplier contracts exist
 
-## How to make a change safely
+- Contract a live inventory supplier for each supported vertical; Google Places, Tavily, and Llama are not booking systems.
+- Add quote expiration, availability revalidation, idempotent booking commands, and supplier reconciliation.
+- Integrate a payment provider with signed webhooks, idempotency, refund/cancellation rules, and ledger/audit controls.
+- Build confirmation email, support tooling, failure recovery, dispute handling, and immutable commerce audit events.
+- Complete applicable PCI, tax, consumer-protection, and travel-industry reviews.
 
-### Example: add a new destination
+Until P2 is implemented, ExploreX is a discovery and planning product. The `bookings` table and read endpoint are schema groundwork; the app does not claim to complete reservations.
 
-1. Open `src/types/index.ts` and read the `Destination` interface.
-2. Add a correctly shaped seed entry in `src/mocks/destinations.ts`.
-3. Confirm its `slug` is unique because `/destinations/:slug` uses it as the lookup key.
-4. Use images that include meaningful alt-text context in the rendering component.
-5. Run `npm run lint` and `npm run build`.
-6. Check the directory filters, destination detail route, and wishlist heart.
+## Development guidelines
 
-### Example: add a new page
+- Preserve the provider/service/API boundary; React components should not call Google, Tavily, or Ollama directly.
+- Validate unknown API JSON with Zod before it reaches UI components.
+- Keep durable account state in PostgreSQL. Use Zustand for hydrated view state and device preferences, not as the source of truth.
+- Never add fabricated fallback results, availability, reviews, prices, bookings, or testimonials.
+- Hide unsupported controls until a real backend capability exists.
+- Add schema changes through a new Alembic revision; do not edit an already-applied migration.
+- Keep secrets out of source control and browser bundles.
+- Preserve user isolation in every query and add an authorization test with each new user-owned resource.
+- Run lint, build, migrations, API smoke checks, and browser QA before release.
 
-1. Create the page under the closest feature folder, for example `src/features/support/SupportPage.tsx`.
-2. Export a named component.
-3. Lazily import it in `src/routes/AppRoutes.tsx`.
-4. Add a `<Route>` with its URL.
-5. Add a `Link` or `NavLink` where travelers should discover it.
-6. Prefer existing components and global classes before creating new ones.
-7. Verify direct refresh of the new route in the Docker version.
+### Adding public content today
 
-### Example: add shared state
+Until the admin/CMS interface exists, add or update public records through a new Alembic data migration. Content is identified by `scope`, `key`, and `locale`, stored as JSONB, and shown only when `published=true`.
 
-Ask three questions first:
+### Adding a provider capability
 
-1. Does more than one distant component need this value?
-2. Should it survive navigation?
-3. Should it survive a browser refresh?
-
-If all answers are no, use local `useState`. If multiple routes need it, add a typed field and action to `AppState`. If it is temporary, exclude it in `partialize` so it is not written to localStorage.
-
-### Code conventions worth preserving
-
-- Use the `@/` alias for imports from `src/`.
-- Keep entity interfaces in `src/types/` rather than redefining them in cards.
-- Pass callbacks into presentation components instead of embedding page-specific navigation inside every card.
-- Select only the Zustand values/actions a component needs: `useAppStore((state) => state.theme)`.
-- Calculate filtered/sorted collections from source state instead of storing duplicates.
-- Keep mocked network behavior behind `services/` when a real backend will later replace it.
-- Use semantic HTML and always label icon-only buttons.
-
-## Connect a FastAPI backend later
-
-The recommended migration is incremental: keep component props and TypeScript contracts stable while swapping the service implementation.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#111111","primaryBorderColor":"#F97316","lineColor":"#F97316","secondaryColor":"#FFF7ED","tertiaryColor":"#FAFAFA","fontFamily":"Arial"}}}%%
-flowchart LR
-    PAGE["React feature page"] --> SERVICE["Typed service function"]
-    SERVICE --> HTTP["fetch + VITE_API_BASE_URL"]
-    HTTP --> API["FastAPI route"]
-    API --> DB[("Database")]
-    DB --> API
-    API --> JSON["JSON response"]
-    JSON --> VALIDATE["Zod validation"]
-    VALIDATE --> SERVICE --> PAGE
-
-    classDef orange fill:#F97316,color:#FFFFFF,stroke:#C2410C,stroke-width:2px;
-    classDef warm fill:#FFF7ED,color:#111111,stroke:#FDBA74,stroke-width:1.5px;
-    classDef neutral fill:#FFFFFF,color:#111111,stroke:#D1D5DB,stroke-width:1.5px;
-    class PAGE,API orange;
-    class SERVICE,HTTP,VALIDATE warm;
-    class DB,JSON neutral;
-```
-
-1. Add `VITE_API_BASE_URL=http://localhost:8000` to a local `.env` file.
-2. Create `src/services/http.ts` with a small `fetch` wrapper reading `import.meta.env.VITE_API_BASE_URL`.
-3. Keep service method inputs and results compatible with `src/types/index.ts`.
-4. Replace each mock implementation gradually, starting with read-only search.
-5. Validate unknown JSON with Zod at the service boundary before the UI uses it.
-6. Configure FastAPI CORS for the Vite development origin.
-7. Use secure HTTP-only cookies or short-lived access tokens for real authentication.
-8. Move server-owned collections to a query cache such as TanStack Query; keep Zustand for UI/device preferences.
-9. Remove or migrate localStorage data when the backend becomes the source of truth.
-
-Suggested API shape:
-
-```text
-GET    /api/destinations
-GET    /api/destinations/{slug}
-GET    /api/experiences
-GET    /api/hotels
-GET    /api/flights/search
-GET    /api/cars/search
-POST   /api/auth/login
-POST   /api/auth/signup
-POST   /api/auth/forgot-password
-POST   /api/auth/verify-otp
-POST   /api/planner/generate
-GET    /api/trips
-POST   /api/trips
-GET    /api/bookings
-POST   /api/bookings
-```
+1. Implement or extend a typed adapter under `backend/app/providers`.
+2. Normalize its output in a backend service.
+3. Add Pydantic request/response contracts and provider error handling.
+4. Add contract tests with recorded or synthetic provider fixtures that contain no secrets.
+5. Expose the capability through a versioned route.
+6. Add or update the Zod-validated frontend service.
+7. Only then expose the UI control.
 
 ## Troubleshooting
 
-### A direct route shows a 404 in Docker
+### A provider request returns `503 provider_not_configured`
 
-Make sure the container uses the included `nginx.conf`. Its `try_files` rule must fall back to `/index.html` so React Router can interpret the path.
+Set the required provider key in `.env`, recreate the API container, and inspect `docker compose logs api`.
+
+### A provider request returns `502 provider_error`
+
+Check the API log using the response `X-Request-ID`, provider quota/billing state, network access, and the provider status page. The UI intentionally does not substitute mock results.
+
+### Ollama planning fails on the first run
+
+The model may still be downloading. Check:
+
+```powershell
+docker compose ps
+docker compose logs ollama
+docker compose logs ollama-model
+```
+
+### A direct React route returns 404
+
+Use the supplied `nginx.conf`. Its `try_files` fallback sends unknown non-asset paths to `/index.html` so React Router can resolve the URL.
 
 ### Port 8088 is already in use
 
-Change the host side of the mapping in `docker-compose.yml`, for example from `8088:80` to `8090:80`, then open `http://localhost:8090`.
+Change the web host mapping in `docker-compose.yml`, for example from `8088:80` to `8090:80`, recreate the web service, and open the new port.
 
-### Changes do not appear in Docker
+### Old account data appears after a frontend change
 
-The production image contains a build snapshot. Rebuild it:
+Account data is server-owned. Logging out only revokes the session; it does not delete the account records. The `explorex-store` browser key contains only the theme preference.
 
-```bash
-docker compose up -d --build
+### Changes are not visible in Docker
+
+The web image contains a production build snapshot. Rebuild and recreate it:
+
+```powershell
+docker compose build web
+docker compose up -d web
 ```
 
-For rapid code editing, prefer `npm run dev`, which supports hot updates.
+## Additional planning document
 
-### Old favourites or login state keep returning
-
-ExploreX intentionally persists demo state. Remove the `explorex-store` localStorage key using the reset snippet in [State and browser persistence](#state-and-browser-persistence).
-
-### Search returns fallback results instead of nothing
-
-This is intentional demo behavior in `mockApi.search`: when a destination query has no match, it returns a curated slice so every search path remains explorable. Change that fallback to an empty array if you want to test `EmptyState` through search.
-
-### Mermaid diagrams do not render in an editor
-
-GitHub renders Mermaid blocks automatically. In a local editor, install or enable Mermaid Markdown preview support. The text and tables around each diagram still explain the same flow.
-
----
-
-ExploreX is designed as a learning-friendly frontend: begin at `src/main.tsx`, follow the route into one feature page, then trace that page's imports outward to components, services, state, types, and mock data. That path mirrors how the application itself comes together.
+See [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) for the phased backend roadmap and definition of production-ready release gates.

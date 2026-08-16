@@ -1,38 +1,57 @@
-import { CalendarDays, Check, Clock3, Map, MapPin, Navigation, Share2, Star, UtensilsCrossed } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { ArrowRight, MapPin, Route, Share2, Sparkles, Star } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ExperienceCard } from "@/components/cards/ExperienceCard";
 import { HotelCard } from "@/components/cards/HotelCard";
 import { Rating } from "@/components/common/Rating";
 import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { destinations, experiences, hotels } from "@/mocks";
-import { formatCurrency } from "@/utils/format";
 import { useAppStore } from "@/store/useAppStore";
+import { travelApi } from "@/services/travelApi";
+import type { Destination, Experience, Hotel as HotelType } from "@/types";
+import { publicContentApi, type CuratedItinerary } from "@/services/publicContentApi";
 
 export function DestinationDetailsPage() {
-  const { slug } = useParams(); const navigate = useNavigate();
-  const destination = destinations.find((item) => item.slug === slug);
-  const [bookingOpen, setBookingOpen] = useState(false);
+  const { slug } = useParams();
+  const navigate = useNavigate();
+  const [destination, setDestination] = useState<Destination | null>(null);
+  const [localHotels, setLocalHotels] = useState<HotelType[]>([]);
+  const [availableExperiences, setAvailableExperiences] = useState<Experience[]>([]);
+  const [relatedItineraries, setRelatedItineraries] = useState<CuratedItinerary[]>([]);
+  const [loading, setLoading] = useState(Boolean(slug));
   const showToast = useAppStore((state) => state.showToast);
-  const localHotels = useMemo(() => destination ? hotels.filter((hotel) => hotel.city === destination.city).slice(0, 2) : [], [destination]);
+  useEffect(() => {
+    if (!slug) return;
+    let active = true;
+    travelApi.destination(slug).then(async (item) => {
+      if (!active) return;
+      setDestination(item);
+      const [hotelPage, experiencePage, itineraryPage] = await Promise.all([
+        travelApi.hotels({ location: item.city, limit: 4 }),
+        travelApi.experiences({ location: item.city, limit: 6 }),
+        publicContentApi.itineraries(),
+      ]);
+      if (active) {
+        const city = item.city.toLowerCase();
+        setLocalHotels(hotelPage.items);
+        setAvailableExperiences(experiencePage.items);
+        setRelatedItineraries(itineraryPage.items.filter((entry) => `${entry.itinerary.title} ${entry.itinerary.route} ${entry.itinerary.summary}`.toLowerCase().includes(city)).slice(0, 3));
+      }
+    }).catch(() => { if (active) setDestination(null); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [slug]);
   const shareDestination = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      showToast("Destination link copied", "Your travel companion can open the same ExploreX page.");
-    } catch {
-      showToast("Destination ready to share", window.location.href);
-    }
+    try { await navigator.clipboard.writeText(window.location.href); showToast("Destination link copied", "The current ExploreX place URL is ready to share."); }
+    catch { showToast("Destination URL", window.location.href); }
   };
+  if (loading) return <main className="page-top site-container py-24"><div className="skeleton h-[580px] rounded-[30px]" /></main>;
   if (!destination) return <main className="page-top site-container py-24"><h1 className="section-title">Destination not found.</h1><Button className="mt-6" onClick={() => navigate("/destinations")}>Back to destinations</Button></main>;
-  const localExperiences = experiences.filter((item) => item.location.includes(destination.city)).slice(0, 3);
-  const availableExperiences = localExperiences.length ? localExperiences : experiences.slice(destination.id % 8, destination.id % 8 + 3);
-  return <main className="page-top pb-24"><div className="site-container"><div className="flex flex-col gap-4 pb-7 sm:flex-row sm:items-end sm:justify-between"><div><p className="eyebrow">{destination.region}</p><h1 className="font-display mt-2 text-5xl font-extrabold tracking-[-.055em] sm:text-7xl">{destination.city}</h1><p className="mt-3 flex items-center gap-2 text-[#666]"><MapPin size={17} className="text-orange-500" />{destination.country} · <Rating value={destination.rating} reviews={destination.reviews} /></p></div><div className="flex gap-2"><Button variant="secondary" onClick={shareDestination}><Share2 size={17} /> Share</Button><Button onClick={() => setBookingOpen(true)}>Book this trip</Button></div></div>
-      <div className="grid h-[580px] gap-3 overflow-hidden rounded-[30px] lg:grid-cols-[1.65fr_1fr]"><img src={destination.gallery[0]} className="image-cover min-h-0" alt={`View of ${destination.city}`} /><div className="grid min-h-0 grid-cols-2 gap-3 lg:grid-cols-1 lg:grid-rows-2"><img src={destination.gallery[1]} className="image-cover min-h-0" alt="Local landscape" /><img src={destination.gallery[2]} className="image-cover min-h-0" alt="Local detail" /></div></div>
-      <div className="grid gap-14 py-16 lg:grid-cols-[1fr_360px]"><div><p className="eyebrow">Why go</p><h2 className="section-title !text-4xl">{destination.tagline}.</h2><p className="section-copy mt-6 text-lg">{destination.description}</p><div className="mt-9 grid gap-4 sm:grid-cols-3">{[[CalendarDays, "Best time", destination.bestTime], [Clock3, "Ideal stay", destination.duration], [Star, "Travel style", destination.categories.join(" · ")]].map(([Icon, label, value]) => { const IconComponent = Icon as typeof CalendarDays; return <div key={String(label)} className="rounded-2xl bg-[#fafafa] p-5"><IconComponent className="text-orange-500" size={21} /><p className="mt-4 text-xs font-bold uppercase tracking-[.12em] text-[#999]">{String(label)}</p><p className="mt-1 font-bold">{String(value)}</p></div>; })}</div></div><aside className="h-fit rounded-[26px] border border-[#ececec] bg-white p-6 shadow-xl"><p className="text-sm text-[#777]">Curated journey from</p><p className="font-display mt-1 text-3xl font-extrabold">{formatCurrency(destination.price)} <small className="text-sm font-normal text-[#777]">per person</small></p><hr className="my-5 border-[#eee]" /><ul className="space-y-3 text-sm">{["Handpicked stays", "Daily breakfast", "Signature experiences", "24/7 trip support"].map((item) => <li key={item} className="flex items-center gap-2"><Check size={16} className="text-green-500" />{item}</li>)}</ul><Button className="mt-6 w-full" onClick={() => setBookingOpen(true)}>Start planning</Button></aside></div>
-      <section><div className="mb-8 flex items-end justify-between"><div><p className="eyebrow">Stay beautifully</p><h2 className="section-title !text-4xl">Places with a point of view.</h2></div></div><div className="grid gap-5">{(localHotels.length ? localHotels : hotels.slice(0, 2)).map((hotel) => <HotelCard key={hotel.id} hotel={hotel} onBook={() => setBookingOpen(true)} />)}</div></section>
-      <section className="pt-20"><p className="eyebrow">Remember forever</p><h2 className="section-title !text-4xl">Things to do.</h2><div className="grid-3 mt-8">{availableExperiences.map((experience) => <ExperienceCard key={experience.id} experience={experience} onBook={() => setBookingOpen(true)} />)}</div></section>
-      <section className="pt-20"><div className="grid overflow-hidden rounded-[30px] bg-[#f5f1eb] lg:grid-cols-2"><div className="relative min-h-[360px] bg-[#ede7de]"><div className="absolute inset-0 opacity-50" style={{ backgroundImage: "radial-gradient(#c9b9a4 1.5px, transparent 1.5px)", backgroundSize: "18px 18px" }} /><div className="absolute left-[18%] top-[35%] h-2 w-[64%] rotate-[-10deg] rounded-full bg-white shadow-sm" /><div className="absolute left-[38%] top-[20%] h-[58%] w-2 rotate-[18deg] rounded-full bg-white shadow-sm" /><span className="absolute left-1/2 top-1/2 grid h-14 w-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-orange-500 text-white shadow-xl"><Navigation fill="currentColor" /></span></div><div className="p-8 sm:p-12"><p className="eyebrow">Your day, mapped</p><h2 className="font-display mt-3 text-3xl font-bold">A gentle first day in {destination.city}</h2><div className="mt-7 space-y-5">{[["09:00", "Neighbourhood breakfast", UtensilsCrossed], ["11:30", "Old town walk", MapPin], ["15:00", "Viewpoint at golden hour", Map]].map(([time, label, Icon]) => { const I = Icon as typeof Map; return <div key={String(time)} className="flex gap-4"><span className="text-sm font-bold text-orange-600">{String(time)}</span><I size={18} /><span className="font-bold">{String(label)}</span></div>; })}</div><Button variant="dark" className="mt-8" onClick={() => navigate("/itinerary")}>View suggested itinerary</Button></div></div></section>
-      <section className="pt-20"><p className="eyebrow">Traveller notes</p><h2 className="section-title !text-4xl">Loved for good reason.</h2><div className="grid-3 mt-8">{["A perfect balance of freedom and great suggestions.", "The local food recommendations were exceptional.", "Every transfer worked, which let us simply enjoy the trip."].map((review, index) => <blockquote key={review} className="rounded-2xl border border-[#ececec] p-6"><Rating value={4.8 + index * .05} /><p className="mt-5 leading-7 text-[#555]">“{review}”</p><p className="mt-5 text-sm font-bold">Verified ExploreX traveller</p></blockquote>)}</div></section>
-    </div><Dialog open={bookingOpen} onClose={() => setBookingOpen(false)} title={`Plan ${destination.city}`}><p className="section-copy">Choose your starting point. You can adjust every detail before anything is booked.</p><div className="mt-6 grid grid-cols-2 gap-3"><label><span className="field-label">Travellers</span><select className="field"><option>2 travellers</option><option>1 traveller</option><option>4 travellers</option></select></label><label><span className="field-label">Trip length</span><select className="field"><option>{destination.duration}</option><option>3–4 days</option><option>12–14 days</option></select></label></div><Button className="mt-6 w-full" onClick={() => { setBookingOpen(false); showToast("Trip brief created", `We’ve started your ${destination.city} journey.`); navigate("/planner"); }}>Continue with AI planner</Button></Dialog></main>;
+  const gallery = [destination.image, ...destination.gallery].filter(Boolean);
+  const tripPrompt = `Plan a 5-day trip to ${destination.city}, ${destination.country}. Include a balanced daily pace, local highlights, practical transport, hotel-area suggestions, and conservative per-person budget estimates.`;
+  return <main className="page-top pb-24"><div className="site-container"><div className="flex flex-col gap-4 pb-7 sm:flex-row sm:items-end sm:justify-between"><div><p className="eyebrow">{destination.region}</p><h1 className="font-display mt-2 text-5xl font-extrabold tracking-[-.055em] sm:text-7xl">{destination.city}</h1><p className="mt-3 flex items-center gap-2 text-[#666]"><MapPin size={17} className="text-orange-500" />{destination.country}{destination.rating > 0 && <> · <Rating value={destination.rating} reviews={destination.reviews} /></>}</p></div><div className="flex gap-2"><Button variant="secondary" onClick={shareDestination}><Share2 size={17} />Share</Button><Link to={`/planner?prompt=${encodeURIComponent(tripPrompt)}&auto=1`} className="btn btn-primary"><Sparkles size={17} />Create a trip</Link></div></div>
+    {gallery.length > 0 && <div className="grid h-[580px] gap-3 overflow-hidden rounded-[30px] lg:grid-cols-[1.65fr_1fr]"><img src={gallery[0]} className="image-cover min-h-0" alt={`View of ${destination.city}`} /><div className="grid min-h-0 grid-cols-2 gap-3 lg:grid-cols-1 lg:grid-rows-2"><img src={gallery[1] || gallery[0]} className="image-cover min-h-0" alt="Local landscape" /><img src={gallery[2] || gallery[0]} className="image-cover min-h-0" alt="Local detail" /></div></div>}
+    <section className="grid gap-12 py-16 lg:grid-cols-[1fr_360px]"><div><p className="eyebrow">Place overview</p><h2 className="section-title !text-4xl">{destination.tagline}</h2><p className="section-copy mt-6 text-lg">{destination.description}</p></div><aside className="h-fit rounded-[26px] border border-[#ececec] bg-white p-6"><p className="text-xs font-bold uppercase tracking-[.12em] text-[#999]">Google place categories</p><div className="mt-4 flex flex-wrap gap-2">{destination.categories.map((category) => <span key={category} className="chip">{category}</span>)}</div>{destination.rating > 0 && <p className="mt-6 flex items-center gap-2 text-sm text-[#666]"><Star size={16} className="text-orange-500" />Ratings and review counts come from the live place record.</p>}</aside></section>
+    <section className="mb-20 rounded-[30px] bg-[#fff7ed] p-6 sm:p-9"><div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between"><div><p className="eyebrow">Destination to itinerary</p><h2 className="section-title !text-4xl">Build a route around {destination.city}.</h2><p className="section-copy mt-3">Start with a published route when one matches, or send a destination-specific prompt straight to the AI planner.</p></div><Link to={`/planner?prompt=${encodeURIComponent(tripPrompt)}&auto=1`} className="btn btn-primary shrink-0"><Sparkles size={17} />Generate my route</Link></div>{relatedItineraries.length > 0 ? <div className="grid-3 mt-7">{relatedItineraries.map((entry) => <Link key={entry.slug} to={`/itineraries/${entry.slug}`} className="rounded-[22px] border border-orange-100 bg-white p-5 transition hover:-translate-y-1 hover:shadow-lg"><Route size={18} className="text-orange-500" /><h3 className="font-display mt-4 text-xl font-bold">{entry.itinerary.title}</h3><p className="mt-2 text-sm leading-6 text-[#666]">{entry.itinerary.route}</p><span className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-orange-600">View itinerary <ArrowRight size={15} /></span></Link>)}</div> : <Link to="/itineraries" className="mt-6 inline-flex items-center gap-2 font-bold text-orange-600">Browse all curated itineraries <ArrowRight size={17} /></Link>}</section>
+    {localHotels.length > 0 && <section><p className="eyebrow">Places to stay</p><h2 className="section-title !text-4xl">Hotels in {destination.city}</h2><p className="section-copy mt-3">ExploreX lists place records for discovery. Confirm rates and availability directly with the property.</p><div className="mt-8 grid gap-5 lg:grid-cols-2">{localHotels.map((hotel) => <HotelCard key={hotel.id} hotel={hotel} />)}</div></section>}
+    {availableExperiences.length > 0 && <section className="pt-20"><p className="eyebrow">Things to do</p><h2 className="section-title !text-4xl">Explore {destination.city}</h2><p className="section-copy mt-3">These attractions are returned by the live place provider and can be saved to your account.</p><div className="grid-3 mt-8">{availableExperiences.map((experience) => <ExperienceCard key={experience.id} experience={experience} />)}</div></section>}
+  </div></main>;
 }

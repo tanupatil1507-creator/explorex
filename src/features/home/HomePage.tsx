@@ -1,32 +1,51 @@
 import { motion } from "framer-motion";
-import { ArrowRight, Bot, Check, Download, Globe2, Route, Smartphone } from "lucide-react";
+import { ArrowRight, Bot, Check } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { HeroBanner } from "@/components/hero/HeroBanner";
 import { DestinationCard } from "@/components/cards/DestinationCard";
-import { ExperienceCard } from "@/components/cards/ExperienceCard";
 import { SectionHeading } from "@/components/common/SectionHeading";
 import { Testimonials } from "@/components/common/Testimonials";
 import { Newsletter } from "@/components/forms/Newsletter";
-import { destinations, experiences } from "@/mocks";
-import { images, travelImages } from "@/config/images";
-import { useAppStore } from "@/store/useAppStore";
-
-const itineraryCards = [
-  { title: "Japan, between seasons", meta: "10 days · Culture & food", image: travelImages[4], price: "$2,480" },
-  { title: "The slow Italian summer", meta: "8 days · Coast & cuisine", image: travelImages[6], price: "$2,120" },
-  { title: "Wild South Africa", meta: "12 days · City & safari", image: travelImages[2], price: "$3,680" },
-];
+import { CardSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { usePublicContent } from "@/contexts/PublicContentContext";
+import { publicContentApi, type CuratedItinerary } from "@/services/publicContentApi";
+import { travelApi } from "@/services/travelApi";
+import type { Destination } from "@/types";
+import { formatCurrency } from "@/utils/format";
+import { NearbyDiscovery } from "@/features/home/NearbyDiscovery";
 
 export function HomePage() {
-  const showToast = useAppStore((state) => state.showToast);
+  const { content, loading: loadingContent, retry } = usePublicContent();
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [itineraries, setItineraries] = useState<CuratedItinerary[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const destinationQueryKey = content?.home.featuredDestinationQueries.join("|") || "";
+  useEffect(() => {
+    if (!destinationQueryKey) return;
+    let active = true;
+    const destinationRequests = destinationQueryKey.split("|").map((query) => travelApi.destinations({ query, limit: 1 }));
+    Promise.all([Promise.all(destinationRequests), publicContentApi.itineraries()])
+      .then(([destinationPages, itineraryPage]) => {
+        if (!active) return;
+        const uniqueDestinations = [...new Map(destinationPages.flatMap((page) => page.items).map((item) => [String(item.id), item])).values()];
+        setDestinations(uniqueDestinations); setItineraries(itineraryPage.items);
+      })
+      .catch(() => { if (active) { setDestinations([]); setItineraries([]); } })
+      .finally(() => { if (active) setLoadingCatalog(false); });
+    return () => { active = false; };
+  }, [destinationQueryKey]);
+  if (loadingContent) return <main className="min-h-screen bg-[#111]"><div className="site-container pt-48"><div className="skeleton h-20 max-w-3xl rounded-2xl" /><div className="skeleton mt-8 h-28 max-w-5xl rounded-2xl" /></div></main>;
+  if (!content) return <main className="page-top site-container min-h-[70vh] py-20"><EmptyState title="Public content is unavailable" message="The catalog could not be loaded from the API." onReset={retry} /></main>;
+  const home = content.home;
   return <main>
-    <HeroBanner />
-    <section id="discover" className="section-space"><div className="site-container"><SectionHeading eyebrow="Curated for now" title="Places worth leaving home for." copy="A considered edit of remarkable places, chosen for the season and designed to spark a new kind of trip." link="/destinations" /><div className="grid-4">{destinations.slice(0, 8).map((destination) => <DestinationCard key={destination.id} destination={destination} />)}</div></div></section>
-    <section className="section-space surface-section"><div className="site-container"><SectionHeading eyebrow="Do more than visit" title="Experiences with a story." copy="Meet the people, places and traditions that make a destination unforgettable." link="/experiences" /><div className="grid-3">{experiences.slice(0, 6).map((experience) => <ExperienceCard key={experience.id} experience={experience} />)}</div></div></section>
-    <section className="section-space"><div className="site-container"><div className="grid items-center gap-14 lg:grid-cols-2"><motion.div initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} className="relative min-h-[520px]"><div className="absolute left-0 top-0 h-[440px] w-[76%] overflow-hidden rounded-[32px]"><img src={travelImages[7]} className="image-cover" alt="Traveller overlooking an extraordinary landscape" /></div><div className="absolute bottom-0 right-0 w-[62%] rounded-[24px] border border-[#ececec] bg-white p-5 shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-orange-100 text-orange-600"><Bot /></span><div><p className="font-display font-bold">Your Kyoto plan is ready</p><p className="text-xs text-[#777]">10 days · Comfort pace</p></div></div><div className="mt-4 space-y-3">{["Temple morning before the crowds", "Nishiki market tasting walk", "A quiet afternoon in Arashiyama"].map((item, index) => <div key={item} className="flex items-center gap-3 text-sm"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#fafafa] text-xs font-bold text-orange-600">{index + 1}</span>{item}</div>)}</div></div></motion.div><div><p className="eyebrow">ExploreX AI planner</p><h2 className="section-title">A beautiful trip, built around you.</h2><p className="section-copy mt-5">Tell us what inspires you, how you like to travel and what matters most. ExploreX turns a few ideas into a thoughtful day-by-day journey you can edit, save and book.</p><div className="mt-7 space-y-4">{["Personalised in under a minute", "Realistic travel times and budgets", "Flexible, editable and always yours"].map((item) => <div key={item} className="flex items-center gap-3 font-bold"><span className="grid h-7 w-7 place-items-center rounded-full bg-green-100 text-green-600"><Check size={15} /></span>{item}</div>)}</div><Link to="/planner" className="btn btn-primary mt-8">Plan with ExploreX AI <ArrowRight size={18} /></Link></div></div></div></section>
-    <section className="section-space surface-section"><div className="site-container"><SectionHeading eyebrow="Ready-made journeys" title="Start with a brilliant plan." copy="Editor-designed itineraries with room to make them your own." link="/itinerary" /><div className="grid-3">{itineraryCards.map((card, index) => <motion.article whileHover={{ y: -6 }} key={card.title} className="group relative h-[430px] overflow-hidden rounded-[28px]"><img src={card.image} className="image-cover transition duration-700 group-hover:scale-105" alt={card.title} /><div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/5 to-transparent" /><span className="absolute left-5 top-5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold">0{index + 1}</span><div className="absolute inset-x-0 bottom-0 p-6 text-white"><p className="text-sm text-white/70">{card.meta}</p><h3 className="font-display mt-2 text-2xl font-bold">{card.title}</h3><div className="mt-4 flex items-center justify-between"><span className="text-sm">From <strong>{card.price}</strong></span><Link className="grid h-10 w-10 place-items-center rounded-full bg-orange-500" to="/itinerary"><ArrowRight size={18} /></Link></div></div></motion.article>)}</div></div></section>
-    <Testimonials />
-    <section className="section-space overflow-hidden"><div className="site-container"><div className="grid items-center gap-12 rounded-[36px] bg-[#fff7ed] px-6 py-10 sm:px-12 lg:grid-cols-2 lg:px-20 lg:py-0"><div className="py-10"><p className="eyebrow">Explore from anywhere</p><h2 className="section-title">Your next journey, in your pocket.</h2><p className="section-copy mt-5">Save places, collaborate with friends and keep every booking together. Your itinerary updates wherever the day takes you.</p><div className="mt-7 flex flex-wrap gap-3"><button type="button" onClick={() => showToast("App Store preview", "The ExploreX mobile app is coming soon.")} className="btn btn-dark"><Download size={19} /> App Store</button><button type="button" onClick={() => showToast("Google Play preview", "The ExploreX mobile app is coming soon.")} className="btn btn-secondary"><Smartphone size={19} /> Google Play</button></div><div className="mt-8 flex flex-wrap gap-5 text-sm font-bold text-[#555]"><span className="flex items-center gap-2"><Globe2 size={17} className="text-orange-500" /> Offline access</span><span className="flex items-center gap-2"><Route size={17} className="text-orange-500" /> Live trip updates</span></div></div><div className="relative hidden h-[520px] lg:block"><img src={images.appPreview} className="absolute bottom-0 left-1/2 h-[460px] w-[270px] -translate-x-1/2 rounded-t-[38px] object-cover shadow-2xl" alt="ExploreX mobile app preview" /></div></div></div></section>
+    <HeroBanner content={home.hero} />
+    <section id="discover" className="section-space"><div className="site-container"><SectionHeading eyebrow={home.destinations.eyebrow} title={home.destinations.title} copy={home.destinations.description} link="/destinations" />{loadingCatalog ? <CardSkeleton count={8} /> : destinations.length ? <div className="grid-4">{destinations.map((destination) => <DestinationCard key={destination.id} destination={destination} />)}</div> : <EmptyState title="No destinations available" message="The live place provider did not return destinations." />}</div></section>
+    <NearbyDiscovery content={home.nearby} />
+    <section className="section-space"><div className="site-container"><div className="grid items-center gap-14 lg:grid-cols-2"><motion.div initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} className="relative min-h-[520px]"><div className="absolute left-0 top-0 h-[440px] w-[76%] overflow-hidden rounded-[32px]"><img src={home.planner.image} className="image-cover" alt={home.planner.title} /></div><div className="absolute bottom-0 right-0 w-[62%] rounded-[24px] border border-[#ececec] bg-white p-5 shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-orange-100 text-orange-600"><Bot /></span><div><p className="font-display font-bold">{home.planner.previewTitle}</p><p className="text-xs text-[#777]">{home.planner.previewMeta}</p></div></div><div className="mt-4 space-y-3">{home.planner.previewItems.map((item, index) => <div key={item} className="flex items-center gap-3 text-sm"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#fafafa] text-xs font-bold text-orange-600">{index + 1}</span>{item}</div>)}</div></div></motion.div><div><p className="eyebrow">{home.planner.eyebrow}</p><h2 className="section-title">{home.planner.title}</h2><p className="section-copy mt-5">{home.planner.description}</p><div className="mt-7 space-y-4">{home.planner.benefits.map((item) => <div key={item} className="flex items-center gap-3 font-bold"><span className="grid h-7 w-7 place-items-center rounded-full bg-green-100 text-green-600"><Check size={15} /></span>{item}</div>)}</div><Link to={home.planner.cta.href} className="btn btn-primary mt-8">{home.planner.cta.label}<ArrowRight size={18} /></Link></div></div></div></section>
+    <section className="section-space surface-section"><div className="site-container"><SectionHeading eyebrow={home.itineraries.eyebrow} title={home.itineraries.title} copy={home.itineraries.description} link="/itineraries" />{loadingCatalog ? <CardSkeleton count={3} /> : itineraries.length ? <div className="grid-3">{itineraries.slice(0, 3).map((card, index) => <motion.article whileHover={{ y: -6 }} key={card.slug} className="group relative h-[430px] overflow-hidden rounded-[28px]"><img src={card.image} className="image-cover transition duration-700 group-hover:scale-105" alt={card.itinerary.title} /><div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/5 to-transparent" /><span className="absolute left-5 top-5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold">{String(index + 1).padStart(2, "0")}</span><div className="absolute inset-x-0 bottom-0 p-6 text-white"><p className="text-sm text-white/70">{card.itinerary.durationDays} days · {card.tags.join(" · ")}</p><h3 className="font-display mt-2 text-2xl font-bold">{card.itinerary.title}</h3><div className="mt-4 flex items-center justify-between"><span className="text-sm">Estimated <strong>{formatCurrency(card.itinerary.estimatedPerPerson, card.itinerary.currency)}</strong></span><Link aria-label={`View ${card.itinerary.title}`} className="grid h-10 w-10 place-items-center rounded-full bg-orange-500" to={`/itineraries/${card.slug}`}><ArrowRight size={18} /></Link></div></div></motion.article>)}</div> : <EmptyState title="No curated itineraries available" message="Published routes will appear here." />}</div></section>
+    <Testimonials items={content.testimonials} />
     <Newsletter />
   </main>;
 }
